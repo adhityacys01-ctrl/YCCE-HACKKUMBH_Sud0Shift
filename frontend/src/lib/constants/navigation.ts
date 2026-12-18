@@ -30,19 +30,19 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   },
   {
     id: "simulator",
-    label: "Perturbation Simulator",
+    label: "Perturbation Explorer",
     href: BTWIN_ROUTES.SIMULATOR,
     description: "Unseen CRISPRi delta-y prediction and epistemic uncertainty",
   },
   {
     id: "lab",
-    label: "Active Learning Lab",
+    label: "Experiment Planner",
     href: BTWIN_ROUTES.LAB,
     description: "Closed-loop 10-round x 20-gene virtual wet-lab oracle",
   },
   {
     id: "evaluation",
-    label: "Evaluation",
+    label: "Benchmarks",
     href: BTWIN_ROUTES.EVALUATION,
     description: "Mandatory baseline comparison and EVAL_REPORT.md export",
   },

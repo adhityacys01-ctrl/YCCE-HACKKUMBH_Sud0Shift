@@ -1,4 +1,9 @@
-import { apiClient, type ApiClient, type RequestOptions } from "@/lib/api/client";
+import { z } from "zod";
+import {
+  apiClient,
+  type ApiClient,
+  type RequestOptions,
+} from "@/lib/api/client";
 import {
   DatasetDetailSchema,
   DatasetListResponseSchema,
@@ -42,7 +47,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/health",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Check backend readiness, GPU/VRAM telemetry, and offline cache status.",
+    description:
+      "Check backend readiness, GPU/VRAM telemetry, and offline cache status.",
   },
   {
     key: "getDatasets",
@@ -50,7 +56,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/datasets",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "List registered .h5ad perturbation datasets and split hygiene summaries.",
+    description:
+      "List registered .h5ad perturbation datasets and split hygiene summaries.",
   },
   {
     key: "uploadDataset",
@@ -58,7 +65,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/datasets/upload",
     status: "proposed_unconfirmed",
     idempotent: false,
-    description: "Upload and register a local .h5ad split for live oracle swap testing.",
+    description:
+      "Upload and register a local .h5ad split for live oracle swap testing.",
   },
   {
     key: "getDatasetById",
@@ -66,7 +74,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/datasets/{id}",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Inspect detailed metadata, HVG preview, and prior sources for a dataset.",
+    description:
+      "Inspect detailed metadata, HVG preview, and prior sources for a dataset.",
   },
   {
     key: "getGenes",
@@ -74,7 +83,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/genes",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Query paginated gene directory, split membership, and epistemic uncertainty.",
+    description:
+      "Query paginated gene directory, split membership, and epistemic uncertainty.",
   },
   {
     key: "runPrediction",
@@ -82,7 +92,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/predict",
     status: "proposed_unconfirmed",
     idempotent: false,
-    description: "Predict pseudobulk delta-y and calibrated epistemic uncertainty for a target gene.",
+    description:
+      "Predict pseudobulk delta-y and calibrated epistemic uncertainty for a target gene.",
   },
   {
     key: "startExperiment",
@@ -90,7 +101,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/experiments/start",
     status: "proposed_unconfirmed",
     idempotent: false,
-    description: "Initialize a 10-round x 20-gene active-learning oracle experiment.",
+    description:
+      "Initialize a 10-round x 20-gene active-learning oracle experiment.",
   },
   {
     key: "runNextRound",
@@ -98,7 +110,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/experiments/next",
     status: "proposed_unconfirmed",
     idempotent: false,
-    description: "Execute the next 20-gene active-learning selection, reveal, train, and eval round.",
+    description:
+      "Execute the next 20-gene active-learning selection, reveal, train, and eval round.",
   },
   {
     key: "getExperimentStatus",
@@ -106,7 +119,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/experiments/status",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Poll current state machine stage, budget usage, and latest round metrics.",
+    description:
+      "Poll current state machine stage, budget usage, and latest round metrics.",
   },
   {
     key: "getExperimentHistory",
@@ -114,7 +128,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/experiments/history",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Retrieve round-by-round acquisition history and ALC-AUC progression.",
+    description:
+      "Retrieve round-by-round acquisition history and ALC-AUC progression.",
   },
   {
     key: "getMetrics",
@@ -130,7 +145,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/uncertainty",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Fetch epistemic uncertainty calibration scatter points and Spearman rho.",
+    description:
+      "Fetch epistemic uncertainty calibration scatter points and Spearman rho.",
   },
   {
     key: "exportEvaluation",
@@ -138,7 +154,8 @@ export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
     path: "/evaluation/export",
     status: "proposed_unconfirmed",
     idempotent: true,
-    description: "Generate traceable EVAL_REPORT.md payload with dataset hash and commit SHA.",
+    description:
+      "Generate traceable EVAL_REPORT.md payload with dataset hash and commit SHA.",
   },
 ] as const;
 
@@ -183,6 +200,39 @@ export interface ExperimentQueryParams {
   experimentId?: string;
 }
 
+const identifier = z.string().trim().min(1);
+const experimentScope = z.object({
+  datasetId: identifier,
+  experimentId: identifier.optional(),
+});
+const seedSchema = z.number().int().min(0).max(2147483647);
+const livePayload = (value: unknown): boolean => {
+  if (Array.isArray(value)) return value.every(livePayload);
+  if (value === null || typeof value !== "object") return true;
+  if ("provenance" in value && value.provenance === "illustrative_mock")
+    return false;
+  return Object.values(value).every(livePayload);
+};
+function verifyLive(raw: unknown, scope?: Partial<ExperimentQueryParams>) {
+  if (!livePayload(raw))
+    throw new Error("Live service returned demonstration data.");
+  if (scope && raw && typeof raw === "object") {
+    if (
+      scope.datasetId &&
+      "datasetId" in raw &&
+      raw.datasetId !== scope.datasetId
+    )
+      throw new Error("Unexpected dataset in response.");
+    if (
+      scope.experimentId &&
+      "experimentId" in raw &&
+      raw.experimentId !== scope.experimentId
+    )
+      throw new Error("Unexpected experiment in response.");
+  }
+  return raw;
+}
+
 function buildOptions(options?: EndpointCallOptions): RequestOptions {
   return {
     signal: options?.signal,
@@ -203,7 +253,7 @@ export async function getDatasets(
 ): Promise<DatasetSummary[]> {
   const client = options?.client ?? apiClient;
   const raw = await client.get<unknown>("/datasets", buildOptions(options));
-  return DatasetListResponseSchema.parse(raw);
+  return DatasetListResponseSchema.parse(verifyLive(raw));
 }
 
 export async function uploadDataset(
@@ -211,6 +261,13 @@ export async function uploadDataset(
   options?: EndpointCallOptions,
 ): Promise<DatasetDetail> {
   const client = options?.client ?? apiClient;
+  z.object({
+    file: z.file().min(8),
+    cellLine: identifier.optional(),
+    name: identifier.optional(),
+    activate: z.boolean().optional(),
+    splitSeed: seedSchema.optional(),
+  }).parse(params);
   const formData = new FormData();
   formData.append("file", params.file);
   if (params.name !== undefined) {
@@ -231,7 +288,7 @@ export async function uploadDataset(
     formData,
     buildOptions(options),
   );
-  return DatasetDetailSchema.parse(raw);
+  return DatasetDetailSchema.parse(verifyLive(raw));
 }
 
 export async function getDatasetById(
@@ -239,12 +296,15 @@ export async function getDatasetById(
   options?: EndpointCallOptions,
 ): Promise<DatasetDetail> {
   const client = options?.client ?? apiClient;
-  const encodedId = encodeURIComponent(datasetId);
+  const encodedId = encodeURIComponent(identifier.parse(datasetId));
   const raw = await client.get<unknown>(
     `/datasets/${encodedId}`,
     buildOptions(options),
   );
-  return DatasetDetailSchema.parse(raw);
+  return DatasetDetailSchema.refine(
+    (data) => data.id === datasetId,
+    "Unexpected dataset in response.",
+  ).parse(verifyLive(raw));
 }
 
 export async function getGenes(
@@ -252,6 +312,16 @@ export async function getGenes(
   options?: EndpointCallOptions,
 ): Promise<GeneDirectoryResponse> {
   const client = options?.client ?? apiClient;
+  z.object({
+    datasetId: identifier,
+    search: z.string().optional(),
+    limit: z.number().int().positive().optional(),
+    offset: z.number().int().nonnegative().optional(),
+    hvgOnly: z.boolean().optional(),
+    split: z
+      .enum(["train", "dev", "blind", "control", "unassigned"])
+      .optional(),
+  }).parse(params);
   const raw = await client.get<unknown>("/genes", {
     ...buildOptions(options),
     query: {
@@ -263,7 +333,7 @@ export async function getGenes(
       offset: params.offset,
     },
   });
-  return GeneDirectoryResponseSchema.parse(raw);
+  return GeneDirectoryResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function runPrediction(
@@ -277,7 +347,12 @@ export async function runPrediction(
     validatedBody,
     buildOptions(options),
   );
-  return PredictionResponseSchema.parse(raw);
+  return PredictionResponseSchema.refine(
+    (data) =>
+      data.targetGene === request.targetGene &&
+      (request.seed === undefined || data.seed === request.seed),
+    "Prediction target or seed mismatch.",
+  ).parse(verifyLive(raw, request));
 }
 
 export async function startExperiment(
@@ -287,10 +362,18 @@ export async function startExperiment(
   const client = options?.client ?? apiClient;
   const raw = await client.post<unknown, StartExperimentParams>(
     "/experiments/start",
-    params,
+    z
+      .object({
+        datasetId: identifier,
+        seed: seedSchema.optional(),
+        batchSize: z.literal(20).optional(),
+        roundsTotal: z.literal(10).optional(),
+        randomSeedsCount: z.literal(5).optional(),
+      })
+      .parse(params),
     buildOptions(options),
   );
-  return ExperimentStatusResponseSchema.parse(raw);
+  return ExperimentStatusResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function runNextRound(
@@ -300,10 +383,12 @@ export async function runNextRound(
   const client = options?.client ?? apiClient;
   const raw = await client.post<unknown, RunNextRoundParams>(
     "/experiments/next",
-    params,
+    z
+      .object({ datasetId: identifier.optional(), experimentId: identifier })
+      .parse(params),
     buildOptions(options),
   );
-  return ExperimentStatusResponseSchema.parse(raw);
+  return ExperimentStatusResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function getExperimentStatus(
@@ -311,6 +396,7 @@ export async function getExperimentStatus(
   options?: EndpointCallOptions,
 ): Promise<ExperimentStatusResponse> {
   const client = options?.client ?? apiClient;
+  experimentScope.parse(params);
   const raw = await client.get<unknown>("/experiments/status", {
     ...buildOptions(options),
     query: {
@@ -318,7 +404,7 @@ export async function getExperimentStatus(
       experimentId: params.experimentId,
     },
   });
-  return ExperimentStatusResponseSchema.parse(raw);
+  return ExperimentStatusResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function getExperimentHistory(
@@ -326,6 +412,7 @@ export async function getExperimentHistory(
   options?: EndpointCallOptions,
 ): Promise<ExperimentHistoryResponse> {
   const client = options?.client ?? apiClient;
+  experimentScope.parse(params);
   const raw = await client.get<unknown>("/experiments/history", {
     ...buildOptions(options),
     query: {
@@ -333,7 +420,7 @@ export async function getExperimentHistory(
       experimentId: params.experimentId,
     },
   });
-  return ExperimentHistoryResponseSchema.parse(raw);
+  return ExperimentHistoryResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function getMetrics(
@@ -341,6 +428,7 @@ export async function getMetrics(
   options?: EndpointCallOptions,
 ): Promise<MetricsResponse> {
   const client = options?.client ?? apiClient;
+  experimentScope.parse(params);
   const raw = await client.get<unknown>("/metrics", {
     ...buildOptions(options),
     query: {
@@ -348,7 +436,7 @@ export async function getMetrics(
       experimentId: params.experimentId,
     },
   });
-  return MetricsResponseSchema.parse(raw);
+  return MetricsResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function getUncertainty(
@@ -356,6 +444,7 @@ export async function getUncertainty(
   options?: EndpointCallOptions,
 ): Promise<UncertaintyResponse> {
   const client = options?.client ?? apiClient;
+  experimentScope.parse(params);
   const raw = await client.get<unknown>("/uncertainty", {
     ...buildOptions(options),
     query: {
@@ -363,7 +452,7 @@ export async function getUncertainty(
       experimentId: params.experimentId,
     },
   });
-  return UncertaintyResponseSchema.parse(raw);
+  return UncertaintyResponseSchema.parse(verifyLive(raw, params));
 }
 
 export async function exportEvaluation(
@@ -371,6 +460,7 @@ export async function exportEvaluation(
   options?: EndpointCallOptions,
 ): Promise<EvaluationExportResponse> {
   const client = options?.client ?? apiClient;
+  experimentScope.parse(params);
   const raw = await client.get<unknown>("/evaluation/export", {
     ...buildOptions(options),
     query: {
@@ -378,5 +468,5 @@ export async function exportEvaluation(
       experimentId: params.experimentId,
     },
   });
-  return EvaluationExportResponseSchema.parse(raw);
+  return EvaluationExportResponseSchema.parse(verifyLive(raw, params));
 }

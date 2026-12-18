@@ -56,7 +56,7 @@ export function useBtwinHealth(): UseBtwinHealthResult {
   const query = useQuery<HealthResponse, Error>({
     queryKey: btwinQueryKeys.health(),
     queryFn: ({ signal }) => getHealth({ signal }),
-    enabled: !isMockMode,
+    enabled: !isMockMode, retry: false,
     refetchInterval: isMockMode ? false : 30_000,
     refetchOnWindowFocus: false,
   });
@@ -138,7 +138,7 @@ export function useDatasets(): UseDatasetsResult {
   const query = useQuery<DatasetSummary[], Error>({
     queryKey: btwinQueryKeys.datasets(),
     queryFn: ({ signal }) => getDatasets({ signal }),
-    enabled: !isMockMode,
+    enabled: !isMockMode, retry: false,
     refetchOnWindowFocus: false,
   });
 

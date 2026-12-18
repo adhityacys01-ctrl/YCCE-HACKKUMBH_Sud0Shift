@@ -1,109 +1,67 @@
-"use client";
-
-import * as React from "react";
-import type { Config, Data, Layout } from "plotly.js-dist-min";
-import { BTWIN_TOKENS } from "@/styles/tokens";
-import { cn } from "@/lib/utils";
-import { Skeleton } from "@/components/ui/skeleton";
-
-export interface PlotlyChartProps {
-  data: Data[];
-  layout?: Partial<Layout>;
-  config?: Partial<Config>;
-  /** Accessible summary describing what the scientific chart shows */
-  ariaLabel: string;
-  /** Optional concise caption rendered below the plot for screen-reader & judge clarity */
-  caption?: string;
-  className?: string;
-  height?: number;
-}
-
+﻿"use client";
+import Plotly, { type Data, type Layout } from "plotly.js-dist-min";
+import { useEffect, useRef, useState } from "react";
 export function PlotlyChart({
   data,
   layout,
-  config,
   ariaLabel,
-  caption,
-  className,
-  height = 300,
-}: PlotlyChartProps) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const [isReady, setIsReady] = React.useState(false);
-
-  React.useEffect(() => {
-    let active = true;
-    let resizeObserver: ResizeObserver | null = null;
-    const node = containerRef.current;
+  height = 230,
+}: {
+  data: Data[];
+  layout: Partial<Layout>;
+  ariaLabel: string;
+  height?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
     if (!node) return;
-
-    const renderPlot = async () => {
-      const Plotly = (await import("plotly.js-dist-min")).default;
-      if (!active || !containerRef.current) return;
-
-      const mergedLayout: Partial<Layout> = {
-        autosize: true,
+    const useResizeHandler = new ResizeObserver(() => {
+      if (node.clientWidth && node.clientHeight)
+        void Promise.resolve(Plotly.Plots.resize(node)).catch(() => undefined);
+    });
+    void Plotly.react(
+      node,
+      data,
+      {
         height,
-        paper_bgcolor: BTWIN_TOKENS.color.surface,
-        plot_bgcolor: BTWIN_TOKENS.color.surface,
+        autosize: true,
+        paper_bgcolor: "transparent",
+        plot_bgcolor: "#fff",
         font: {
-          family: "var(--font-geist-sans), Inter, system-ui, sans-serif",
+          family: "Geist, Arial, sans-serif",
           size: 12,
-          color: BTWIN_TOKENS.color.textPrimary,
+          color: "#111827",
         },
-        margin: { l: 52, r: 20, t: 24, b: 44 },
+        margin: { l: 54, r: 16, t: 10, b: 44 },
+        hoverlabel: { bgcolor: "#fff" },
         ...layout,
-      };
-
-      const mergedConfig: Partial<Config> = {
+      },
+      {
         responsive: true,
+        displayModeBar: false,
+        scrollZoom: false,
         displaylogo: false,
-        modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"],
-        ...config,
-      };
-
-      await Plotly.react(containerRef.current, data, mergedLayout, mergedConfig);
-      if (active) {
-        setIsReady(true);
-      }
-
-      if (typeof ResizeObserver !== "undefined" && containerRef.current) {
-        resizeObserver = new ResizeObserver(() => {
-          if (containerRef.current) {
-            Plotly.Plots.resize(containerRef.current);
-          }
-        });
-        resizeObserver.observe(containerRef.current);
-      }
-    };
-
-    void renderPlot();
-
+      },
+    )
+      .then(() => {
+        if (ref.current === node) useResizeHandler.observe(node);
+      })
+      .catch(() => setError(true));
     return () => {
-      active = false;
-      resizeObserver?.disconnect();
-      if (node) {
-        void import("plotly.js-dist-min").then((mod) => {
-          mod.default.purge(node);
-        });
-      }
+      useResizeHandler.disconnect();
+      Plotly.purge(node);
     };
-  }, [data, layout, config, height]);
-
-  return (
-    <figure className={cn("relative w-full", className)}>
-      {!isReady ? (
-        <Skeleton className="w-full rounded-lg" style={{ height }} />
-      ) : null}
-      <div
-        ref={containerRef}
-        role="img"
-        aria-label={ariaLabel}
-        className={cn("w-full", !isReady && "sr-only")}
-        style={{ minHeight: isReady ? height : undefined }}
-      />
-      {caption ? (
-        <figcaption className="mt-2 text-xs text-muted">{caption}</figcaption>
-      ) : null}
-    </figure>
+  }, [data, layout, height]);
+  return error ? (
+    <p role="alert">Unable to render chart. Reload to try again.</p>
+  ) : (
+    <div
+      ref={ref}
+      style={{ height, width: "100%" }}
+      role="img"
+      aria-label={ariaLabel}
+    />
   );
 }

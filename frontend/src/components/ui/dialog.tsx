@@ -49,6 +49,26 @@ export function Dialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        const items = panelRef.current?.querySelectorAll<HTMLElement>(
+          "button:enabled, a[href], summary, input:enabled, select:enabled",
+        );
+        if (!items?.length) return;
+        const first = items[0],
+          last = items[items.length - 1];
+        if (
+          event.shiftKey &&
+          (document.activeElement === first ||
+            document.activeElement === panelRef.current)
+        ) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -61,8 +81,8 @@ export function Dialog({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          "w-full max-w-md rounded-xl border border-border-subtle bg-surface p-5 shadow-lg focus:outline-none",
-          className
+          "w-full max-w-md max-h-[90dvh] overflow-auto rounded-xl border border-border-subtle bg-surface p-5 shadow-lg focus:outline-none",
+          className,
         )}
       >
         <div className="flex items-start justify-between gap-4">
@@ -71,7 +91,10 @@ export function Dialog({
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-1 text-xs text-muted leading-relaxed">
+              <p
+                id={descriptionId}
+                className="mt-1 text-xs text-muted leading-relaxed"
+              >
                 {description}
               </p>
             ) : null}
