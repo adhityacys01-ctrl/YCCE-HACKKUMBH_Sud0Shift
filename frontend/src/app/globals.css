@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --btwin-canvas: #f7f8fa;
+  --btwin-surface: #ffffff;
+  --btwin-surface-subtle: #f1f3f7;
+  --btwin-primary: #635bff;
+  --btwin-primary-hover: #5148e5;
+  --btwin-primary-soft: #f0eeff;
+  --btwin-text-primary: #111827;
+  --btwin-text-secondary: #64748b;
+  --btwin-border: #e5e7eb;
+  --btwin-border-strong: #cbd5e1;
+  --btwin-success: #16a34a;
+  --btwin-success-soft: #ecfdf5;
+  --btwin-warning: #d97706;
+  --btwin-warning-soft: #fffbeb;
+  --btwin-error: #dc2626;
+  --btwin-error-soft: #fef2f2;
+}
+
+@theme inline {
+  --color-canvas: var(--btwin-canvas);
+  --color-surface: var(--btwin-surface);
+  --color-surface-subtle: var(--btwin-surface-subtle);
+  --color-primary: var(--btwin-primary);
+  --color-primary-hover: var(--btwin-primary-hover);
+  --color-primary-soft: var(--btwin-primary-soft);
+  --color-ink: var(--btwin-text-primary);
+  --color-muted: var(--btwin-text-secondary);
+  --color-border-subtle: var(--btwin-border);
+  --color-border-strong: var(--btwin-border-strong);
+  --color-success: var(--btwin-success);
+  --color-success-soft: var(--btwin-success-soft);
+  --color-warning: var(--btwin-warning);
+  --color-warning-soft: var(--btwin-warning-soft);
+  --color-error: var(--btwin-error);
+  --color-error-soft: var(--btwin-error-soft);
+  --font-sans: var(--font-geist-sans), "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body {
+  background-color: var(--btwin-canvas);
+  color: var(--btwin-text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--btwin-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

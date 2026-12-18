@@ -1,0 +1,35 @@
+# Python & ML environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Datasets & Model Checkpoints (large binaries; cache locally outside git)
+*.h5ad
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+data/raw/
+data/cache/
+checkpoints/
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Node / Bun / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+*.tsbuildinfo
+
+# OS / IDE
+.DS_Store
+Thumbs.db

@@ -1,0 +1,382 @@
+import { apiClient, type ApiClient, type RequestOptions } from "@/lib/api/client";
+import {
+  DatasetDetailSchema,
+  DatasetListResponseSchema,
+  EvaluationExportResponseSchema,
+  ExperimentHistoryResponseSchema,
+  ExperimentStatusResponseSchema,
+  GeneDirectoryResponseSchema,
+  HealthResponseSchema,
+  MetricsResponseSchema,
+  PredictionRequestSchema,
+  PredictionResponseSchema,
+  UncertaintyResponseSchema,
+} from "@/lib/validation/schemas";
+import type {
+  DatasetDetail,
+  DatasetSummary,
+  EvaluationExportResponse,
+  ExperimentHistoryResponse,
+  ExperimentStatusResponse,
+  GeneDirectoryResponse,
+  HealthResponse,
+  MetricsResponse,
+  PredictionRequest,
+  PredictionResponse,
+  UncertaintyResponse,
+} from "@/types/scientific";
+
+export interface ProposedEndpointMetadata {
+  readonly key: string;
+  readonly method: "GET" | "POST";
+  readonly path: string;
+  readonly status: "proposed_unconfirmed";
+  readonly idempotent: boolean;
+  readonly description: string;
+}
+
+export const PROPOSED_API_ENDPOINTS: readonly ProposedEndpointMetadata[] = [
+  {
+    key: "getHealth",
+    method: "GET",
+    path: "/health",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Check backend readiness, GPU/VRAM telemetry, and offline cache status.",
+  },
+  {
+    key: "getDatasets",
+    method: "GET",
+    path: "/datasets",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "List registered .h5ad perturbation datasets and split hygiene summaries.",
+  },
+  {
+    key: "uploadDataset",
+    method: "POST",
+    path: "/datasets/upload",
+    status: "proposed_unconfirmed",
+    idempotent: false,
+    description: "Upload and register a local .h5ad split for live oracle swap testing.",
+  },
+  {
+    key: "getDatasetById",
+    method: "GET",
+    path: "/datasets/{id}",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Inspect detailed metadata, HVG preview, and prior sources for a dataset.",
+  },
+  {
+    key: "getGenes",
+    method: "GET",
+    path: "/genes",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Query paginated gene directory, split membership, and epistemic uncertainty.",
+  },
+  {
+    key: "runPrediction",
+    method: "POST",
+    path: "/predict",
+    status: "proposed_unconfirmed",
+    idempotent: false,
+    description: "Predict pseudobulk delta-y and calibrated epistemic uncertainty for a target gene.",
+  },
+  {
+    key: "startExperiment",
+    method: "POST",
+    path: "/experiments/start",
+    status: "proposed_unconfirmed",
+    idempotent: false,
+    description: "Initialize a 10-round x 20-gene active-learning oracle experiment.",
+  },
+  {
+    key: "runNextRound",
+    method: "POST",
+    path: "/experiments/next",
+    status: "proposed_unconfirmed",
+    idempotent: false,
+    description: "Execute the next 20-gene active-learning selection, reveal, train, and eval round.",
+  },
+  {
+    key: "getExperimentStatus",
+    method: "GET",
+    path: "/experiments/status",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Poll current state machine stage, budget usage, and latest round metrics.",
+  },
+  {
+    key: "getExperimentHistory",
+    method: "GET",
+    path: "/experiments/history",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Retrieve round-by-round acquisition history and ALC-AUC progression.",
+  },
+  {
+    key: "getMetrics",
+    method: "GET",
+    path: "/metrics",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Fetch cell-eval2 metrics and mandatory baseline comparisons.",
+  },
+  {
+    key: "getUncertainty",
+    method: "GET",
+    path: "/uncertainty",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Fetch epistemic uncertainty calibration scatter points and Spearman rho.",
+  },
+  {
+    key: "exportEvaluation",
+    method: "GET",
+    path: "/evaluation/export",
+    status: "proposed_unconfirmed",
+    idempotent: true,
+    description: "Generate traceable EVAL_REPORT.md payload with dataset hash and commit SHA.",
+  },
+] as const;
+
+export interface EndpointCallOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  client?: ApiClient;
+}
+
+export interface UploadDatasetParams {
+  file: File;
+  name?: string;
+  cellLine?: string;
+  splitSeed?: number;
+  activate?: boolean;
+}
+
+export interface GetGenesParams {
+  datasetId: string;
+  search?: string;
+  split?: "train" | "dev" | "blind" | "control" | "unassigned";
+  hvgOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StartExperimentParams {
+  datasetId: string;
+  seed?: number;
+  roundsTotal?: number;
+  batchSize?: number;
+  randomSeedsCount?: number;
+}
+
+export interface RunNextRoundParams {
+  experimentId: string;
+  datasetId?: string;
+}
+
+export interface ExperimentQueryParams {
+  datasetId: string;
+  experimentId?: string;
+}
+
+function buildOptions(options?: EndpointCallOptions): RequestOptions {
+  return {
+    signal: options?.signal,
+    timeoutMs: options?.timeoutMs,
+  };
+}
+
+export async function getHealth(
+  options?: EndpointCallOptions,
+): Promise<HealthResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/health", buildOptions(options));
+  return HealthResponseSchema.parse(raw);
+}
+
+export async function getDatasets(
+  options?: EndpointCallOptions,
+): Promise<DatasetSummary[]> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/datasets", buildOptions(options));
+  return DatasetListResponseSchema.parse(raw);
+}
+
+export async function uploadDataset(
+  params: UploadDatasetParams,
+  options?: EndpointCallOptions,
+): Promise<DatasetDetail> {
+  const client = options?.client ?? apiClient;
+  const formData = new FormData();
+  formData.append("file", params.file);
+  if (params.name !== undefined) {
+    formData.append("name", params.name);
+  }
+  if (params.cellLine !== undefined) {
+    formData.append("cellLine", params.cellLine);
+  }
+  if (params.splitSeed !== undefined) {
+    formData.append("splitSeed", String(params.splitSeed));
+  }
+  if (params.activate !== undefined) {
+    formData.append("activate", String(params.activate));
+  }
+
+  const raw = await client.post<unknown, FormData>(
+    "/datasets/upload",
+    formData,
+    buildOptions(options),
+  );
+  return DatasetDetailSchema.parse(raw);
+}
+
+export async function getDatasetById(
+  datasetId: string,
+  options?: EndpointCallOptions,
+): Promise<DatasetDetail> {
+  const client = options?.client ?? apiClient;
+  const encodedId = encodeURIComponent(datasetId);
+  const raw = await client.get<unknown>(
+    `/datasets/${encodedId}`,
+    buildOptions(options),
+  );
+  return DatasetDetailSchema.parse(raw);
+}
+
+export async function getGenes(
+  params: GetGenesParams,
+  options?: EndpointCallOptions,
+): Promise<GeneDirectoryResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/genes", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      search: params.search,
+      split: params.split,
+      hvgOnly: params.hvgOnly,
+      limit: params.limit,
+      offset: params.offset,
+    },
+  });
+  return GeneDirectoryResponseSchema.parse(raw);
+}
+
+export async function runPrediction(
+  request: PredictionRequest,
+  options?: EndpointCallOptions,
+): Promise<PredictionResponse> {
+  const client = options?.client ?? apiClient;
+  const validatedBody = PredictionRequestSchema.parse(request);
+  const raw = await client.post<unknown, PredictionRequest>(
+    "/predict",
+    validatedBody,
+    buildOptions(options),
+  );
+  return PredictionResponseSchema.parse(raw);
+}
+
+export async function startExperiment(
+  params: StartExperimentParams,
+  options?: EndpointCallOptions,
+): Promise<ExperimentStatusResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.post<unknown, StartExperimentParams>(
+    "/experiments/start",
+    params,
+    buildOptions(options),
+  );
+  return ExperimentStatusResponseSchema.parse(raw);
+}
+
+export async function runNextRound(
+  params: RunNextRoundParams,
+  options?: EndpointCallOptions,
+): Promise<ExperimentStatusResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.post<unknown, RunNextRoundParams>(
+    "/experiments/next",
+    params,
+    buildOptions(options),
+  );
+  return ExperimentStatusResponseSchema.parse(raw);
+}
+
+export async function getExperimentStatus(
+  params: ExperimentQueryParams,
+  options?: EndpointCallOptions,
+): Promise<ExperimentStatusResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/experiments/status", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      experimentId: params.experimentId,
+    },
+  });
+  return ExperimentStatusResponseSchema.parse(raw);
+}
+
+export async function getExperimentHistory(
+  params: ExperimentQueryParams,
+  options?: EndpointCallOptions,
+): Promise<ExperimentHistoryResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/experiments/history", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      experimentId: params.experimentId,
+    },
+  });
+  return ExperimentHistoryResponseSchema.parse(raw);
+}
+
+export async function getMetrics(
+  params: ExperimentQueryParams,
+  options?: EndpointCallOptions,
+): Promise<MetricsResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/metrics", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      experimentId: params.experimentId,
+    },
+  });
+  return MetricsResponseSchema.parse(raw);
+}
+
+export async function getUncertainty(
+  params: ExperimentQueryParams,
+  options?: EndpointCallOptions,
+): Promise<UncertaintyResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/uncertainty", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      experimentId: params.experimentId,
+    },
+  });
+  return UncertaintyResponseSchema.parse(raw);
+}
+
+export async function exportEvaluation(
+  params: ExperimentQueryParams,
+  options?: EndpointCallOptions,
+): Promise<EvaluationExportResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/evaluation/export", {
+    ...buildOptions(options),
+    query: {
+      datasetId: params.datasetId,
+      experimentId: params.experimentId,
+    },
+  });
+  return EvaluationExportResponseSchema.parse(raw);
+}
