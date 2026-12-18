@@ -1,0 +1,32 @@
+[project]
+name = "btwin-backend"
+version = "0.1.0"
+description = "Btwin MED-01 virtual cell perturbation predictor, uncertainty estimator, and active-learning backend"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "anndata>=0.11",
+    "cell-eval2",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pydantic>=2.10",
+    "python-multipart>=0.0.12",
+    "scanpy>=1.10",
+    "scikit-learn>=1.5",
+    "scipy>=1.13",
+    "torch>=2.5",
+    "uvicorn[standard]>=0.32",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

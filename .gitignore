@@ -13,8 +13,11 @@ __pycache__/
 *.pth
 *.safetensors
 *.ckpt
+*.npz
 data/raw/
 data/cache/
+data/priors/
+data/splits/custom-*/
 checkpoints/
 
 # Environment variables & secrets
