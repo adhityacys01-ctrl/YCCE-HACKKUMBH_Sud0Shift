@@ -8,6 +8,8 @@ import {
   FlaskConical,
   CalendarRange,
   ChartNoAxesColumn,
+  Layers,
+  Network,
 } from "lucide-react";
 import { NAVIGATION_ITEMS } from "@/lib/constants/navigation";
 import { useWorkspace } from "@/stores/workspace";
@@ -17,6 +19,8 @@ const icons = {
   simulator: FlaskConical,
   lab: CalendarRange,
   evaluation: ChartNoAxesColumn,
+  "tissue-context": Layers,
+  "neuron-explorer": Network,
 };
 export function Sidebar() {
   const path = usePathname();

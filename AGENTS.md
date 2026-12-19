@@ -92,18 +92,20 @@ Any of the following invalidates the submission:
 
 ---
 
-## 4. Product Scope (5 Approved Screens) & Exclusions
+## 4. Product Scope (7 Approved Screens) & Exclusions
 
-### 4.1 Strictly 5 Approved Routes
-The application has **exactly 5 routes** and **5 sidebar navigation items**:
+### 4.1 Approved Routes
+The application has **7 primary routes** and **7 sidebar navigation items**:
 1. **`/` — Dashboard:** Overview KPIs (`PDS`, `ALC-AUC`, `DES`, `delta_pearson_degs`, Spearman `rho`), active-learning status snapshot, dataset readiness, and direct links to Simulator and Lab.
-2. **`/datasets` — Datasets:** Approved `.h5ad` catalog (`K562`, `RPE1`, Arc benchmark), split hygiene inspector (`train`/`dev`/`blind` gene counts, top-2000 HVG summary, unperturbed control stats), and local `.h5ad` upload/registration for live oracle swaps.
+2. **`/datasets` — Datasets:** Approved `.h5ad` catalog (`K562`, `RPE1`, `HepG2`), split hygiene inspector (`train`/`dev`/`blind` gene counts, top-2000 HVG summary, unperturbed control stats), and local `.h5ad` upload/registration for live oracle swaps.
 3. **`/simulator` — Perturbation Simulator:** Query unseen CRISPRi target genes, inspect predicted pseudobulk `delta-y` vector, top perturbed DEGs, biological prior context (GO/STRING/embedding neighbors), and per-gene calibrated epistemic uncertainty.
 4. **`/lab` — Active Learning Lab:** Closed-loop 10-round × 20-gene (`200` budget) controller governed by the explicit state machine:
    - Active states: `Idle -> Initializing -> Selecting -> Revealing -> Training -> Evaluating -> Completed`
    - Terminal exception states: `Failed`, `Cancelled` (with deterministic reset back to `Idle`)
    - Embedded diagnostics: batch acquisition reasoning (why the 20 genes were selected), uncertainty calibration scatter/rank plot, `ALC-AUC` learning curve vs. `Uniform Random Acquisition`, and round-by-round history table.
 5. **`/evaluation` — Evaluation & Report:** Quantitative comparison table against `Control`, `Perturbation-Mean`, `Ridge-Linear`, and `Uniform Random Acquisition`; Spearman `rho` summary; ablation & hardware/offline-readiness notes; and `EVAL_REPORT.md` preview/export.
+6. **`/tissue-context` — Tissue Context Intelligence:** Reference tissue RNA filtering & comparison using Human Protein Atlas (`rna_tissue_consensus.tsv.zip`) matched strictly by normalized Ensembl gene IDs without altering or retraining Stage 1/Stage 2 models (`GET /api/tissue-context/{status,tissues,metadata}`, `POST /api/tissue-context/{analyze,compare}`).
+7. **`/neuron-explorer` — Neuron Experiment Explorer:** Published human iPSC-derived neuron PSAP knockout differential expression explorer from Tian et al. (2021, GEO `GSE152988`), displaying verified KO-vs-WT volcano plots, measured expression shifts, missing-padj handling, CSV export, and clearly separated GO/HPA context (`GET /api/neurons/{status,experiments,metadata,genes/{gene_id},export}`, `POST /api/neurons/analyze`).
 
 ### 4.2 Explicitly Excluded Features
 Do **not** build any of the following:
@@ -207,7 +209,7 @@ Do **not** build any of the following:
 ## 11. Definition of Done
 
 A release or stage submission is **Done** only when all checks pass:
-- [ ] **5-Screen Fidelity:** Exactly 5 routes (`/`, `/datasets`, `/simulator`, `/lab`, `/evaluation`) exist; all excluded features remain absent.
+- [ ] **Screen Fidelity:** Only approved routes (`/`, `/datasets`, `/simulator`, `/lab`, `/evaluation`, `/tissue-context`, `/neuron-explorer`) exist; all excluded features remain absent.
 - [ ] **Scientific Validity:** `PDS > Perturbation-Mean`, `ALC-AUC > Uniform Random Acquisition` (5-seed average), and positive calibrated Spearman `rho` verified via `ArcInstitute/cell-eval2`.
 - [ ] **No Disqualifiers:** Live oracle swap (`K562 <-> RPE1` and fresh blind seed) passes without code changes, lookup tables, split leakage, or LLMs in the solver.
 - [ ] **Hardware & Speed:** Full 10-round × 20-gene demo runs in **< 60 seconds** within **6 GB VRAM** on RTX 3050 Laptop GPU.

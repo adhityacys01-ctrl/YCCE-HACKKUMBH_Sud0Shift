@@ -264,3 +264,372 @@ export interface EvaluationExportResponse {
   generatedAt: string;
   provenance: ProvenanceKind;
 }
+
+export type TissueMappingStatus =
+  | "matched"
+  | "ambiguous"
+  | "unmatched"
+  | "missing_measurement";
+
+export type TissueDirection = "increase" | "decrease" | "neutral";
+
+export type TissueComparisonCategory =
+  | "both"
+  | "only_a"
+  | "only_b"
+  | "below_both"
+  | "unmatched_or_missing";
+
+export interface TissueContextStatusResponse {
+  status: "ready" | "initializing" | "error";
+  dataset_ready: boolean;
+  hpa_version: string;
+  unique_genes: number;
+  unique_tissues: number;
+  valid_measurements: number;
+  cached_predictions: number;
+  available_cell_lines: string[];
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface TissueDirectoryItem {
+  tissue_id: string;
+  tissue_name: string;
+  tissue_raw: string;
+  gene_count: number;
+  expressed_ge_1_count: number;
+  median_ntpm: number;
+  max_ntpm: number;
+}
+
+export interface TissueDirectoryResponse {
+  hpa_version: string;
+  total: number;
+  tissues: TissueDirectoryItem[];
+  provenance: ProvenanceKind;
+}
+
+export interface TissueContextMetadataResponse {
+  module: string;
+  hpa_version: string;
+  source_url: string;
+  download_page_url: string;
+  licence_page_url: string;
+  license: string;
+  attribution: string;
+  downloaded_at: string;
+  processed_at: string;
+  zip_sha256: string | null;
+  tsv_sha256: string | null;
+  parquet_sha256: string | null;
+  detected_columns: Record<string, string>;
+  raw_row_count: number;
+  processed_row_count: number;
+  unique_ensembl_genes: number;
+  unique_gene_symbols: number;
+  unique_tissues: number;
+  exact_duplicates_removed: number;
+  duplicate_gene_tissue_pairs_resolved: number;
+  duplicate_resolution_rule: string;
+  missing_or_invalid_ntpm_rows: number;
+  implicit_missing_gene_tissue_pairs: number;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface TissueAnalyzeRequest {
+  cell_line: string;
+  target_gene: string;
+  tissue: string;
+  min_ntpm?: number;
+  top_k?: number;
+  seed?: number;
+}
+
+export interface TissueGeneResult {
+  gene: string;
+  ensembl_id: string | null;
+  predicted_delta: number;
+  predicted_uncertainty: number;
+  ntpm: number | null;
+  direction: TissueDirection;
+  mapping_status: TissueMappingStatus;
+  tissue_relevant: boolean;
+  ranking_score: number;
+}
+
+export interface TissueHeatmapColumn {
+  tissue_id: string;
+  tissue_name: string;
+}
+
+export interface TissueHeatmapRow {
+  gene: string;
+  ensembl_id: string | null;
+  predicted_delta: number;
+  ntpm_by_tissue: Array<number | null>;
+}
+
+export interface TissueAnalyzeResponse {
+  cell_line: string;
+  dataset_id: string;
+  target_gene: string;
+  split: "train" | "dev" | "blind" | "unseen";
+  tissue: string;
+  tissue_id: string;
+  min_ntpm: number;
+  top_k: number;
+  model_version: string;
+  prediction_cache_hit: boolean;
+  total_predicted_genes: number;
+  matched_genes: number;
+  tissue_relevant_genes: number;
+  below_threshold_genes: number;
+  missing_measurement_genes: number;
+  ambiguous_genes: number;
+  unmatched_genes: number;
+  mapping_coverage: number;
+  results: TissueGeneResult[];
+  all_genes: TissueGeneResult[];
+  heatmap_tissues: TissueHeatmapColumn[];
+  heatmap_rows: TissueHeatmapRow[];
+  interpretation_summary: string;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface TissueCompareRequest {
+  cell_line: string;
+  target_gene: string;
+  tissue_a: string;
+  tissue_b: string;
+  min_ntpm?: number;
+  top_k?: number;
+  seed?: number;
+}
+
+export interface TissueComparisonGeneRow {
+  gene: string;
+  ensembl_id: string | null;
+  predicted_delta: number;
+  predicted_uncertainty: number;
+  direction: TissueDirection;
+  mapping_status_a: TissueMappingStatus;
+  mapping_status_b: TissueMappingStatus;
+  ntpm_a: number | null;
+  ntpm_b: number | null;
+  category: TissueComparisonCategory;
+  ranking_score: number;
+}
+
+export interface TissueCompareResponse {
+  cell_line: string;
+  dataset_id: string;
+  target_gene: string;
+  split: "train" | "dev" | "blind" | "unseen";
+  tissue_a: string;
+  tissue_a_id: string;
+  tissue_b: string;
+  tissue_b_id: string;
+  min_ntpm: number;
+  model_version: string;
+  prediction_cache_hit: boolean;
+  total_predicted_genes: number;
+  matched_genes: number;
+  mapping_coverage: number;
+  expressed_both_count: number;
+  only_tissue_a_count: number;
+  only_tissue_b_count: number;
+  below_threshold_both_count: number;
+  unmatched_or_missing_count: number;
+  tissue_a_relevant_count: number;
+  tissue_b_relevant_count: number;
+  comparison_rows: TissueComparisonGeneRow[];
+  interpretation_summary: string;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export type NeuronClassification =
+  | "Upregulated"
+  | "Downregulated"
+  | "Not significant"
+  | "Unknown";
+
+export type NeuronPValueScale = "padj" | "pvalue";
+export type NeuronSortField =
+  | "padj"
+  | "pvalue"
+  | "abs_log2fc"
+  | "log2fc"
+  | "base_mean"
+  | "lfc_se"
+  | "gene_symbol";
+
+export interface NeuronStatusResponse {
+  status: "ready" | "initializing" | "error";
+  dataset_ready: boolean;
+  accession: string;
+  pubmed_id: string;
+  study: string;
+  cell_type: string;
+  target_gene: string;
+  experiment_id: string;
+  contrast_verified: boolean;
+  total_measured_genes: number;
+  valid_padj_genes: number;
+  valid_pvalue_genes: number;
+  missing_padj_genes: number;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface NeuronExperimentInfo {
+  experiment_id: string;
+  label: string;
+  cell_type: string;
+  target_gene: string;
+  raw_contrast_label: string;
+  normalized_contrast_label: string;
+  contrast_verified: boolean;
+  verification_detail: string;
+  default_max_adjusted_pvalue: number;
+  default_min_absolute_log2fc: number;
+}
+
+export interface NeuronExperimentsResponse {
+  experiments: NeuronExperimentInfo[];
+  provenance: ProvenanceKind;
+}
+
+export interface NeuronMetadataResponse {
+  module: string;
+  experiment_id: string;
+  accession: string;
+  geo_page_url: string;
+  source_url: string;
+  original_filename: string;
+  study: string;
+  title: string;
+  pubmed_id: string;
+  cell_type: string;
+  target_gene: string;
+  geo_summary: string;
+  downloaded_at: string;
+  processed_at: string;
+  gz_sha256: string | null;
+  csv_sha256: string | null;
+  parquet_sha256: string | null;
+  detected_columns: Record<string, string>;
+  raw_row_count: number;
+  total_measured_genes: number;
+  unique_ensembl_genes: number;
+  unique_gene_symbols: number;
+  duplicate_symbol_rows: number;
+  duplicate_ensembl_removed: number;
+  valid_pvalue_count: number;
+  missing_pvalue_count: number;
+  valid_padj_count: number;
+  missing_padj_count: number;
+  contrast_verified: boolean;
+  inverted_to_ko_vs_wt: boolean;
+  raw_contrast_label: string;
+  normalized_contrast_label: string;
+  verification_detail: string;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface NeuronAnalyzeRequest {
+  experiment?: string;
+  max_adjusted_pvalue?: number;
+  min_absolute_log2fc?: number;
+  top_k?: number;
+  pvalue_scale?: NeuronPValueScale;
+  sort_top_by?: "abs_log2fc" | "padj";
+  search?: string;
+  classification?: "all" | NeuronClassification;
+  sort_by?: NeuronSortField;
+  sort_asc?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface NeuronGeneRecord {
+  ensembl_id: string;
+  gene_symbol: string;
+  base_mean: number | null;
+  log2fc: number;
+  raw_log2fc: number;
+  lfc_se: number;
+  stat: number;
+  pvalue: number | null;
+  padj: number | null;
+  classification: NeuronClassification;
+}
+
+export interface NeuronVolcanoData {
+  pvalue_scale: NeuronPValueScale;
+  ensembl_ids: string[];
+  genes: string[];
+  log2fc: number[];
+  neg_log10_p: number[];
+  pvalue_values: number[];
+  padj_values: Array<number | null>;
+  classifications: NeuronClassification[];
+  plotted_count: number;
+  excluded_missing_count: number;
+  clamped_zero_count: number;
+}
+
+export interface NeuronSummaryStats {
+  total_measured_genes: number;
+  valid_padj_genes: number;
+  valid_pvalue_genes: number;
+  upregulated_genes: number;
+  downregulated_genes: number;
+  significant_genes: number;
+  not_significant_genes: number;
+  missing_significance_genes: number;
+}
+
+export interface NeuronAnalyzeResponse {
+  experiment: string;
+  cell_type: string;
+  target_gene: string;
+  contrast_label: string;
+  contrast_verified: boolean;
+  max_adjusted_pvalue: number;
+  min_absolute_log2fc: number;
+  top_k: number;
+  sort_top_by: "abs_log2fc" | "padj";
+  cache_hit: boolean;
+  summary: NeuronSummaryStats;
+  top_changes: NeuronGeneRecord[];
+  volcano: NeuronVolcanoData;
+  table_total: number;
+  page: number;
+  page_size: number;
+  genes_page: NeuronGeneRecord[];
+  biological_context_summary: string;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}
+
+export interface NeuronTissueRefItem {
+  tissue_id: string;
+  tissue_name: string;
+  ntpm: number | null;
+  status: "matched" | "missing_measurement" | "unmatched";
+}
+
+export interface NeuronGeneDetailResponse {
+  query: string;
+  matches: NeuronGeneRecord[];
+  go_biological_process: string[];
+  hpa_reference_expression: NeuronTissueRefItem[];
+  source_separation_notice: string;
+  safeguard_notice: string;
+  provenance: ProvenanceKind;
+}

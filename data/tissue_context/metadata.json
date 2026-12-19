@@ -1,0 +1,502 @@
+{
+  "module": "Btwin Tissue Context Intelligence",
+  "hpa_version": "26.0",
+  "source_url": "https://www.proteinatlas.org/download/tsv/rna_tissue_consensus.tsv.zip",
+  "download_page_url": "https://www.proteinatlas.org/about/download",
+  "licence_page_url": "https://www.proteinatlas.org/about/licence",
+  "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+  "attribution": "Human Protein Atlas (https://www.proteinatlas.org), licensed under CC BY 4.0 (https://www.proteinatlas.org/about/licence).",
+  "downloaded_at": "2026-12-19T02:11:02.913809+00:00",
+  "processed_at": "2026-12-19T02:11:07.394051+00:00",
+  "zip_path": "data/tissue_context/raw/rna_tissue_consensus.tsv.zip",
+  "tsv_path": "data/tissue_context/raw/rna_tissue_consensus.tsv",
+  "parquet_path": "data/tissue_context/processed/tissue_expression.parquet",
+  "zip_sha256": "1238e89fb1094c031db0b44cba9ed97e69f2465bdcc9065d13771fd05414108b",
+  "tsv_sha256": "cdedaeaf3cdfc89e22b3891ea24ae2afabc0afd26d8883076121a363608450b6",
+  "parquet_sha256": "92ccc667e266ababb23b64960fe0c2f19a2284124a5097a4b50061368ad84757",
+  "detected_columns": {
+    "gene": "Gene",
+    "tissue": "Tissue",
+    "ntpm": "nTPM",
+    "gene_name": "Gene name"
+  },
+  "raw_columns": [
+    "Gene",
+    "Gene name",
+    "Tissue",
+    "nTPM"
+  ],
+  "raw_row_count": 1026292,
+  "processed_row_count": 1026292,
+  "unique_ensembl_genes": 20162,
+  "unique_gene_symbols": 20151,
+  "unique_tissues": 51,
+  "exact_duplicates_removed": 0,
+  "duplicate_gene_tissue_pairs_resolved": 0,
+  "duplicate_resolution_rule": "Exact duplicate rows removed; duplicate normalized (ensembl_id, tissue_id) records aggregated by median finite nonnegative nTPM.",
+  "missing_or_invalid_ntpm_rows": 0,
+  "dropped_invalid_id_rows": 0,
+  "implicit_missing_gene_tissue_pairs": 1970,
+  "tissue_directory": [
+    {
+      "tissue_id": "adipose_tissue",
+      "tissue_name": "Adipose Tissue",
+      "tissue_raw": "adipose tissue",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13893,
+      "median_ntpm": 5.4,
+      "max_ntpm": 49336.0
+    },
+    {
+      "tissue_id": "adrenal_gland",
+      "tissue_name": "Adrenal Gland",
+      "tissue_raw": "adrenal gland",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13718,
+      "median_ntpm": 4.7,
+      "max_ntpm": 70303.297
+    },
+    {
+      "tissue_id": "amygdala",
+      "tissue_name": "Amygdala",
+      "tissue_raw": "amygdala",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13540,
+      "median_ntpm": 4.1,
+      "max_ntpm": 132058.203
+    },
+    {
+      "tissue_id": "appendix",
+      "tissue_name": "Appendix",
+      "tissue_raw": "appendix",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13565,
+      "median_ntpm": 4.3,
+      "max_ntpm": 19310.301
+    },
+    {
+      "tissue_id": "basal_ganglia",
+      "tissue_name": "Basal Ganglia",
+      "tissue_raw": "basal ganglia",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13895,
+      "median_ntpm": 4.7,
+      "max_ntpm": 156046.703
+    },
+    {
+      "tissue_id": "blood_vessel",
+      "tissue_name": "Blood Vessel",
+      "tissue_raw": "blood vessel",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13403,
+      "median_ntpm": 4.9,
+      "max_ntpm": 23348.301
+    },
+    {
+      "tissue_id": "bone_marrow",
+      "tissue_name": "Bone Marrow",
+      "tissue_raw": "bone marrow",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 12216,
+      "median_ntpm": 3.0,
+      "max_ntpm": 125480.898
+    },
+    {
+      "tissue_id": "breast",
+      "tissue_name": "Breast",
+      "tissue_raw": "breast",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14322,
+      "median_ntpm": 5.9,
+      "max_ntpm": 38050.898
+    },
+    {
+      "tissue_id": "cerebellum",
+      "tissue_name": "Cerebellum",
+      "tissue_raw": "cerebellum",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13090,
+      "median_ntpm": 4.2,
+      "max_ntpm": 49505.398
+    },
+    {
+      "tissue_id": "cerebral_cortex",
+      "tissue_name": "Cerebral Cortex",
+      "tissue_raw": "cerebral cortex",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14328,
+      "median_ntpm": 5.8,
+      "max_ntpm": 113576.703
+    },
+    {
+      "tissue_id": "cervix",
+      "tissue_name": "Cervix",
+      "tissue_raw": "cervix",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14517,
+      "median_ntpm": 6.3,
+      "max_ntpm": 26260.0
+    },
+    {
+      "tissue_id": "choroid_plexus",
+      "tissue_name": "Choroid Plexus",
+      "tissue_raw": "choroid plexus",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13134,
+      "median_ntpm": 3.5,
+      "max_ntpm": 672504.5
+    },
+    {
+      "tissue_id": "colon",
+      "tissue_name": "Colon",
+      "tissue_raw": "colon",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14517,
+      "median_ntpm": 6.6,
+      "max_ntpm": 49230.898
+    },
+    {
+      "tissue_id": "duodenum",
+      "tissue_name": "Duodenum",
+      "tissue_raw": "duodenum",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13467,
+      "median_ntpm": 4.2,
+      "max_ntpm": 25897.9
+    },
+    {
+      "tissue_id": "endometrium",
+      "tissue_name": "Endometrium",
+      "tissue_raw": "endometrium",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13771,
+      "median_ntpm": 5.0,
+      "max_ntpm": 18967.801
+    },
+    {
+      "tissue_id": "epididymis",
+      "tissue_name": "Epididymis",
+      "tissue_raw": "epididymis",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13019,
+      "median_ntpm": 3.3,
+      "max_ntpm": 34113.898
+    },
+    {
+      "tissue_id": "esophagus",
+      "tissue_name": "Esophagus",
+      "tissue_raw": "esophagus",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14025,
+      "median_ntpm": 5.5,
+      "max_ntpm": 38499.699
+    },
+    {
+      "tissue_id": "fallopian_tube",
+      "tissue_name": "Fallopian Tube",
+      "tissue_raw": "fallopian tube",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14240,
+      "median_ntpm": 5.8,
+      "max_ntpm": 17270.6
+    },
+    {
+      "tissue_id": "gallbladder",
+      "tissue_name": "Gallbladder",
+      "tissue_raw": "gallbladder",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13617,
+      "median_ntpm": 4.1,
+      "max_ntpm": 10738.3
+    },
+    {
+      "tissue_id": "heart_muscle",
+      "tissue_name": "Heart Muscle",
+      "tissue_raw": "heart muscle",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13717,
+      "median_ntpm": 5.3,
+      "max_ntpm": 355486.188
+    },
+    {
+      "tissue_id": "hippocampal_formation",
+      "tissue_name": "Hippocampal Formation",
+      "tissue_raw": "hippocampal formation",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13702,
+      "median_ntpm": 4.3,
+      "max_ntpm": 138294.203
+    },
+    {
+      "tissue_id": "hypothalamus",
+      "tissue_name": "Hypothalamus",
+      "tissue_raw": "hypothalamus",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13791,
+      "median_ntpm": 4.3,
+      "max_ntpm": 109954.898
+    },
+    {
+      "tissue_id": "kidney",
+      "tissue_name": "Kidney",
+      "tissue_raw": "kidney",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14275,
+      "median_ntpm": 6.1,
+      "max_ntpm": 136147.297
+    },
+    {
+      "tissue_id": "liver",
+      "tissue_name": "Liver",
+      "tissue_raw": "liver",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13542,
+      "median_ntpm": 5.1,
+      "max_ntpm": 198523.797
+    },
+    {
+      "tissue_id": "lung",
+      "tissue_name": "Lung",
+      "tissue_raw": "lung",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14352,
+      "median_ntpm": 5.6,
+      "max_ntpm": 18905.5
+    },
+    {
+      "tissue_id": "lymph_node",
+      "tissue_name": "Lymph Node",
+      "tissue_raw": "lymph node",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13056,
+      "median_ntpm": 4.0,
+      "max_ntpm": 20012.1
+    },
+    {
+      "tissue_id": "midbrain",
+      "tissue_name": "Midbrain",
+      "tissue_raw": "midbrain",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13551,
+      "median_ntpm": 4.1,
+      "max_ntpm": 118522.297
+    },
+    {
+      "tissue_id": "ovary",
+      "tissue_name": "Ovary",
+      "tissue_raw": "ovary",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13430,
+      "median_ntpm": 4.8,
+      "max_ntpm": 15444.8
+    },
+    {
+      "tissue_id": "pancreas",
+      "tissue_name": "Pancreas",
+      "tissue_raw": "pancreas",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13766,
+      "median_ntpm": 4.7,
+      "max_ntpm": 419355.594
+    },
+    {
+      "tissue_id": "parathyroid_gland",
+      "tissue_name": "Parathyroid Gland",
+      "tissue_raw": "parathyroid gland",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 12426,
+      "median_ntpm": 3.5,
+      "max_ntpm": 47154.199
+    },
+    {
+      "tissue_id": "pituitary_gland",
+      "tissue_name": "Pituitary Gland",
+      "tissue_raw": "pituitary gland",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13788,
+      "median_ntpm": 4.3,
+      "max_ntpm": 58560.699
+    },
+    {
+      "tissue_id": "placenta",
+      "tissue_name": "Placenta",
+      "tissue_raw": "placenta",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 12965,
+      "median_ntpm": 3.8,
+      "max_ntpm": 9889.5
+    },
+    {
+      "tissue_id": "prostate",
+      "tissue_name": "Prostate",
+      "tissue_raw": "prostate",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14228,
+      "median_ntpm": 5.5,
+      "max_ntpm": 36637.898
+    },
+    {
+      "tissue_id": "rectum",
+      "tissue_name": "Rectum",
+      "tissue_raw": "rectum",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13318,
+      "median_ntpm": 3.9,
+      "max_ntpm": 28678.9
+    },
+    {
+      "tissue_id": "retina",
+      "tissue_name": "Retina",
+      "tissue_raw": "retina",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13033,
+      "median_ntpm": 3.4,
+      "max_ntpm": 17116.6
+    },
+    {
+      "tissue_id": "salivary_gland",
+      "tissue_name": "Salivary Gland",
+      "tissue_raw": "salivary gland",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14312,
+      "median_ntpm": 5.7,
+      "max_ntpm": 204297.406
+    },
+    {
+      "tissue_id": "seminal_vesicle",
+      "tissue_name": "Seminal Vesicle",
+      "tissue_raw": "seminal vesicle",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13168,
+      "median_ntpm": 3.9,
+      "max_ntpm": 28650.301
+    },
+    {
+      "tissue_id": "skeletal_muscle",
+      "tissue_name": "Skeletal Muscle",
+      "tissue_raw": "skeletal muscle",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 12893,
+      "median_ntpm": 3.9,
+      "max_ntpm": 180164.297
+    },
+    {
+      "tissue_id": "skin",
+      "tissue_name": "Skin",
+      "tissue_raw": "skin",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14194,
+      "median_ntpm": 5.5,
+      "max_ntpm": 32910.699
+    },
+    {
+      "tissue_id": "small_intestine",
+      "tissue_name": "Small Intestine",
+      "tissue_raw": "small intestine",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14483,
+      "median_ntpm": 6.15,
+      "max_ntpm": 43623.5
+    },
+    {
+      "tissue_id": "smooth_muscle",
+      "tissue_name": "Smooth Muscle",
+      "tissue_raw": "smooth muscle",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13049,
+      "median_ntpm": 3.7,
+      "max_ntpm": 12277.2
+    },
+    {
+      "tissue_id": "spinal_cord",
+      "tissue_name": "Spinal Cord",
+      "tissue_raw": "spinal cord",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13458,
+      "median_ntpm": 3.9,
+      "max_ntpm": 89103.102
+    },
+    {
+      "tissue_id": "spleen",
+      "tissue_name": "Spleen",
+      "tissue_raw": "spleen",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13866,
+      "median_ntpm": 5.5,
+      "max_ntpm": 25398.801
+    },
+    {
+      "tissue_id": "stomach",
+      "tissue_name": "Stomach",
+      "tissue_raw": "stomach",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14461,
+      "median_ntpm": 5.9,
+      "max_ntpm": 131038.602
+    },
+    {
+      "tissue_id": "testis",
+      "tissue_name": "Testis",
+      "tissue_raw": "testis",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 15415,
+      "median_ntpm": 6.0,
+      "max_ntpm": 21606.5
+    },
+    {
+      "tissue_id": "thymus",
+      "tissue_name": "Thymus",
+      "tissue_raw": "thymus",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13047,
+      "median_ntpm": 3.9,
+      "max_ntpm": 8011.1
+    },
+    {
+      "tissue_id": "thyroid_gland",
+      "tissue_name": "Thyroid Gland",
+      "tissue_raw": "thyroid gland",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13800,
+      "median_ntpm": 5.5,
+      "max_ntpm": 25446.1
+    },
+    {
+      "tissue_id": "tongue",
+      "tissue_name": "Tongue",
+      "tissue_raw": "tongue",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 12187,
+      "median_ntpm": 3.05,
+      "max_ntpm": 172333.203
+    },
+    {
+      "tissue_id": "tonsil",
+      "tissue_name": "Tonsil",
+      "tissue_raw": "tonsil",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 13109,
+      "median_ntpm": 4.0,
+      "max_ntpm": 58910.102
+    },
+    {
+      "tissue_id": "urinary_bladder",
+      "tissue_name": "Urinary Bladder",
+      "tissue_raw": "urinary bladder",
+      "gene_count": 20162,
+      "expressed_ge_1_count": 14116,
+      "median_ntpm": 5.9,
+      "max_ntpm": 30673.5
+    },
+    {
+      "tissue_id": "vagina",
+      "tissue_name": "Vagina",
+      "tissue_raw": "vagina",
+      "gene_count": 19965,
+      "expressed_ge_1_count": 13589,
+      "median_ntpm": 4.6,
+      "max_ntpm": 18081.301
+    }
+  ],
+  "safeguard_notice": "Tissue Context uses reference human tissue RNA expression to interpret cell-line perturbation predictions. It does not predict or validate the actual response of human tissues."
+}

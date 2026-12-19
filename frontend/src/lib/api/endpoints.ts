@@ -13,8 +13,21 @@ import {
   GeneDirectoryResponseSchema,
   HealthResponseSchema,
   MetricsResponseSchema,
+  NeuronAnalyzeRequestSchema,
+  NeuronAnalyzeResponseSchema,
+  NeuronExperimentsResponseSchema,
+  NeuronGeneDetailResponseSchema,
+  NeuronMetadataResponseSchema,
+  NeuronStatusResponseSchema,
   PredictionRequestSchema,
   PredictionResponseSchema,
+  TissueAnalyzeRequestSchema,
+  TissueAnalyzeResponseSchema,
+  TissueCompareRequestSchema,
+  TissueCompareResponseSchema,
+  TissueContextMetadataResponseSchema,
+  TissueContextStatusResponseSchema,
+  TissueDirectoryResponseSchema,
   UncertaintyResponseSchema,
 } from "@/lib/validation/schemas";
 import type {
@@ -26,8 +39,21 @@ import type {
   GeneDirectoryResponse,
   HealthResponse,
   MetricsResponse,
+  NeuronAnalyzeRequest,
+  NeuronAnalyzeResponse,
+  NeuronExperimentsResponse,
+  NeuronGeneDetailResponse,
+  NeuronMetadataResponse,
+  NeuronStatusResponse,
   PredictionRequest,
   PredictionResponse,
+  TissueAnalyzeRequest,
+  TissueAnalyzeResponse,
+  TissueCompareRequest,
+  TissueCompareResponse,
+  TissueContextMetadataResponse,
+  TissueContextStatusResponse,
+  TissueDirectoryResponse,
   UncertaintyResponse,
 } from "@/types/scientific";
 
@@ -473,4 +499,144 @@ export async function exportEvaluation(
     },
   });
   return EvaluationExportResponseSchema.parse(verifyLive(raw, params));
+}
+
+export async function getTissueContextStatus(
+  options?: EndpointCallOptions,
+): Promise<TissueContextStatusResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    "/api/tissue-context/status",
+    buildOptions(options),
+  );
+  return TissueContextStatusResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getTissueDirectory(
+  search?: string,
+  options?: EndpointCallOptions,
+): Promise<TissueDirectoryResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>("/api/tissue-context/tissues", {
+    ...buildOptions(options),
+    query: search ? { search } : undefined,
+  });
+  return TissueDirectoryResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getTissueContextMetadata(
+  options?: EndpointCallOptions,
+): Promise<TissueContextMetadataResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    "/api/tissue-context/metadata",
+    buildOptions(options),
+  );
+  return TissueContextMetadataResponseSchema.parse(verifyLive(raw));
+}
+
+export async function analyzeTissueContext(
+  request: TissueAnalyzeRequest,
+  options?: EndpointCallOptions,
+): Promise<TissueAnalyzeResponse> {
+  const client = options?.client ?? apiClient;
+  const body = TissueAnalyzeRequestSchema.parse(request);
+  const raw = await client.post<unknown, TissueAnalyzeRequest>(
+    "/api/tissue-context/analyze",
+    body,
+    buildOptions(options),
+  );
+  return TissueAnalyzeResponseSchema.parse(verifyLive(raw));
+}
+
+export async function compareTissueContext(
+  request: TissueCompareRequest,
+  options?: EndpointCallOptions,
+): Promise<TissueCompareResponse> {
+  const client = options?.client ?? apiClient;
+  const body = TissueCompareRequestSchema.parse(request);
+  const raw = await client.post<unknown, TissueCompareRequest>(
+    "/api/tissue-context/compare",
+    body,
+    buildOptions(options),
+  );
+  return TissueCompareResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getNeuronStatus(
+  options?: EndpointCallOptions,
+): Promise<NeuronStatusResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    "/api/neurons/status",
+    buildOptions(options),
+  );
+  return NeuronStatusResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getNeuronExperiments(
+  options?: EndpointCallOptions,
+): Promise<NeuronExperimentsResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    "/api/neurons/experiments",
+    buildOptions(options),
+  );
+  return NeuronExperimentsResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getNeuronMetadata(
+  options?: EndpointCallOptions,
+): Promise<NeuronMetadataResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    "/api/neurons/metadata",
+    buildOptions(options),
+  );
+  return NeuronMetadataResponseSchema.parse(verifyLive(raw));
+}
+
+export async function analyzeNeurons(
+  request: NeuronAnalyzeRequest,
+  options?: EndpointCallOptions,
+): Promise<NeuronAnalyzeResponse> {
+  const client = options?.client ?? apiClient;
+  const body = NeuronAnalyzeRequestSchema.parse(request);
+  const raw = await client.post<unknown, NeuronAnalyzeRequest>(
+    "/api/neurons/analyze",
+    body,
+    buildOptions(options),
+  );
+  return NeuronAnalyzeResponseSchema.parse(verifyLive(raw));
+}
+
+export async function getNeuronGeneDetail(
+  geneId: string,
+  options?: EndpointCallOptions,
+): Promise<NeuronGeneDetailResponse> {
+  const client = options?.client ?? apiClient;
+  const raw = await client.get<unknown>(
+    `/api/neurons/genes/${encodeURIComponent(identifier.parse(geneId))}`,
+    buildOptions(options),
+  );
+  return NeuronGeneDetailResponseSchema.parse(verifyLive(raw));
+}
+
+export function getNeuronExportUrl(params: {
+  experiment?: string;
+  max_adjusted_pvalue?: number;
+  min_absolute_log2fc?: number;
+  classification?: string;
+  search?: string;
+}): string {
+  const base = apiClient.baseUrl;
+  const qs = new URLSearchParams();
+  if (params.experiment) qs.set("experiment", params.experiment);
+  if (params.max_adjusted_pvalue !== undefined)
+    qs.set("max_adjusted_pvalue", String(params.max_adjusted_pvalue));
+  if (params.min_absolute_log2fc !== undefined)
+    qs.set("min_absolute_log2fc", String(params.min_absolute_log2fc));
+  if (params.classification) qs.set("classification", params.classification);
+  if (params.search?.trim()) qs.set("search", params.search.trim());
+  return `${base}/api/neurons/export?${qs.toString()}`;
 }

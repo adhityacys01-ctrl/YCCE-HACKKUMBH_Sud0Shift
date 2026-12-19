@@ -13,21 +13,29 @@ import {
   ExperimentStatusResponseSchema,
   HealthResponseSchema,
   MetricsResponseSchema,
+  NeuronAnalyzeResponseSchema,
+  NeuronGeneDetailResponseSchema,
+  NeuronStatusResponseSchema,
   PredictionResponseSchema,
   ProvenanceKindSchema,
+  TissueAnalyzeResponseSchema,
+  TissueCompareResponseSchema,
+  TissueContextStatusResponseSchema,
   UncertaintyResponseSchema,
 } from "../src/lib/validation/schemas";
 import { ApiClient, ApiError } from "../src/lib/api/client";
 import { useAppStore } from "../src/stores/appStore";
 
 describe("Btwin Foundation", () => {
-  test("navigation is strictly locked to the 5 approved routes", () => {
+  test("navigation includes all 7 approved Btwin routes including /neuron-explorer", () => {
     expect(NAVIGATION_ITEMS.map((item) => item.href)).toEqual([
       "/",
       "/datasets",
       "/simulator",
       "/lab",
       "/evaluation",
+      "/tissue-context",
+      "/neuron-explorer",
     ]);
     expect(ROUNDS_TOTAL).toBe(10);
     expect(BATCH_SIZE).toBe(20);
@@ -256,5 +264,234 @@ describe("Btwin Foundation", () => {
     useAppStore.getState().confirmDatasetSwitch();
     expect(useAppStore.getState().activeDatasetId).toBe("rpe1");
     expect(useAppStore.getState().pendingDatasetSwitchId).toBeNull();
+  });
+
+  test("Tissue Context Zod schemas validate HPA status, analyze, and compare payloads", () => {
+    expect(
+      TissueContextStatusResponseSchema.parse({
+        status: "ready",
+        dataset_ready: true,
+        hpa_version: "26.0",
+        unique_genes: 20162,
+        unique_tissues: 51,
+        valid_measurements: 1026292,
+        cached_predictions: 1,
+        available_cell_lines: ["K562", "RPE1", "HEPG2"],
+        safeguard_notice:
+          "Tissue Context uses reference human tissue RNA expression to interpret cell-line perturbation predictions. It does not predict or validate the actual response of human tissues.",
+        provenance: "observed",
+      }).unique_tissues,
+    ).toBe(51);
+
+    expect(
+      TissueAnalyzeResponseSchema.parse({
+        cell_line: "K562",
+        dataset_id: "k562",
+        target_gene: "AATF",
+        split: "blind",
+        tissue: "Liver",
+        tissue_id: "liver",
+        min_ntpm: 1.0,
+        top_k: 50,
+        model_version: "Ridge+ResidualMLP-10xEnsemble-v3.0 (RTX3050)",
+        prediction_cache_hit: false,
+        total_predicted_genes: 2000,
+        matched_genes: 1858,
+        tissue_relevant_genes: 1782,
+        below_threshold_genes: 75,
+        missing_measurement_genes: 1,
+        ambiguous_genes: 0,
+        unmatched_genes: 142,
+        mapping_coverage: 0.929,
+        results: [
+          {
+            gene: "PRG2",
+            ensembl_id: "ENSG00000186652",
+            predicted_delta: 0.66159,
+            predicted_uncertainty: 0.40126,
+            ntpm: 2.4,
+            direction: "increase",
+            mapping_status: "matched",
+            tissue_relevant: true,
+            ranking_score: 0.66159,
+          },
+        ],
+        all_genes: [],
+        heatmap_tissues: [{ tissue_id: "liver", tissue_name: "Liver" }],
+        heatmap_rows: [
+          {
+            gene: "PRG2",
+            ensembl_id: "ENSG00000186652",
+            predicted_delta: 0.66159,
+            ntpm_by_tissue: [null],
+          },
+        ],
+        interpretation_summary: "1782 genes qualify in Liver at >= 1 nTPM.",
+        safeguard_notice:
+          "Tissue Context uses reference human tissue RNA expression to interpret cell-line perturbation predictions. It does not predict or validate the actual response of human tissues.",
+        provenance: "predicted",
+      }).heatmap_rows[0].ntpm_by_tissue[0],
+    ).toBeNull();
+
+    expect(
+      TissueCompareResponseSchema.parse({
+        cell_line: "K562",
+        dataset_id: "k562",
+        target_gene: "AATF",
+        split: "blind",
+        tissue_a: "Liver",
+        tissue_a_id: "liver",
+        tissue_b: "Cerebral Cortex",
+        tissue_b_id: "cerebral_cortex",
+        min_ntpm: 1.0,
+        model_version: "Ridge+ResidualMLP-10xEnsemble-v3.0 (RTX3050)",
+        prediction_cache_hit: true,
+        total_predicted_genes: 2000,
+        matched_genes: 1858,
+        mapping_coverage: 0.929,
+        expressed_both_count: 1749,
+        only_tissue_a_count: 33,
+        only_tissue_b_count: 29,
+        below_threshold_both_count: 47,
+        unmatched_or_missing_count: 142,
+        tissue_a_relevant_count: 1782,
+        tissue_b_relevant_count: 1778,
+        comparison_rows: [
+          {
+            gene: "CDKN1A",
+            ensembl_id: "ENSG00000124762",
+            predicted_delta: -0.45,
+            predicted_uncertainty: 0.12,
+            direction: "decrease",
+            mapping_status_a: "matched",
+            mapping_status_b: "matched",
+            ntpm_a: 15.2,
+            ntpm_b: 0.4,
+            category: "only_a",
+            ranking_score: 0.45,
+          },
+        ],
+        interpretation_summary: "Side-by-side HPA comparison completed.",
+        safeguard_notice:
+          "Tissue Context uses reference human tissue RNA expression to interpret cell-line perturbation predictions. It does not predict or validate the actual response of human tissues.",
+        provenance: "predicted",
+      }).prediction_cache_hit,
+    ).toBe(true);
+  });
+
+  test("Neuron Explorer Zod schemas validate GSE152988 status, analyze, and gene detail payloads", () => {
+    expect(
+      NeuronStatusResponseSchema.parse({
+        status: "ready",
+        dataset_ready: true,
+        accession: "GSE152988",
+        pubmed_id: "34031600",
+        study: "Tian et al. (2021), Nature Neuroscience",
+        cell_type: "Human iPSC-derived neurons",
+        target_gene: "PSAP",
+        experiment_id: "PSAP_KO_vs_WT",
+        contrast_verified: true,
+        total_measured_genes: 14254,
+        valid_padj_genes: 9534,
+        valid_pvalue_genes: 14223,
+        missing_padj_genes: 4720,
+        safeguard_notice:
+          "Experimentally measured neuronal gene expression changes from Tian et al. are provided as a biological reference. These are not predictions produced by the Btwin model.",
+        provenance: "observed",
+      }).accession,
+    ).toBe("GSE152988");
+
+    expect(
+      NeuronAnalyzeResponseSchema.parse({
+        experiment: "PSAP_KO_vs_WT",
+        cell_type: "Human iPSC-derived neurons",
+        target_gene: "PSAP",
+        contrast_label: "PSAP Knockout relative to Wild Type: log2(PSAPKO / WT)",
+        contrast_verified: true,
+        max_adjusted_pvalue: 0.05,
+        min_absolute_log2fc: 1.0,
+        top_k: 20,
+        sort_top_by: "abs_log2fc",
+        cache_hit: false,
+        summary: {
+          total_measured_genes: 14254,
+          valid_padj_genes: 9534,
+          valid_pvalue_genes: 14223,
+          upregulated_genes: 25,
+          downregulated_genes: 30,
+          significant_genes: 55,
+          not_significant_genes: 9479,
+          missing_significance_genes: 4720,
+        },
+        top_changes: [
+          {
+            ensembl_id: "ENSG00000197746",
+            gene_symbol: "PSAP",
+            base_mean: 437.8977,
+            log2fc: -1.643472,
+            raw_log2fc: 1.643472,
+            lfc_se: 0.088405,
+            stat: -18.590195,
+            pvalue: 3.85e-77,
+            padj: 3.68e-73,
+            classification: "Downregulated",
+          },
+        ],
+        volcano: {
+          pvalue_scale: "padj",
+          ensembl_ids: ["ENSG00000197746"],
+          genes: ["PSAP"],
+          log2fc: [-1.64347],
+          neg_log10_p: [72.434],
+          pvalue_values: [3.68e-73],
+          padj_values: [3.68e-73],
+          classifications: ["Downregulated"],
+          plotted_count: 1,
+          excluded_missing_count: 4720,
+          clamped_zero_count: 0,
+        },
+        table_total: 14254,
+        page: 1,
+        page_size: 12,
+        genes_page: [],
+        biological_context_summary: "Tian et al. (2021) GSE152988 PSAP KO vs WT summary.",
+        safeguard_notice:
+          "Experimentally measured neuronal gene expression changes from Tian et al. are provided as a biological reference. These are not predictions produced by the Btwin model.",
+        provenance: "observed",
+      }).summary.significant_genes,
+    ).toBe(55);
+
+    expect(
+      NeuronGeneDetailResponseSchema.parse({
+        query: "PSAP",
+        matches: [
+          {
+            ensembl_id: "ENSG00000197746",
+            gene_symbol: "PSAP",
+            base_mean: 437.8977,
+            log2fc: -1.643472,
+            raw_log2fc: 1.643472,
+            lfc_se: 0.088405,
+            stat: -18.590195,
+            pvalue: 3.85e-77,
+            padj: 3.68e-73,
+            classification: "Downregulated",
+          },
+        ],
+        go_biological_process: ["Sphingolipid Metabolic Process (GO:0006665)"],
+        hpa_reference_expression: [
+          {
+            tissue_id: "cerebral_cortex",
+            tissue_name: "Cerebral Cortex",
+            ntpm: 1084.2,
+            status: "matched",
+          },
+        ],
+        source_separation_notice: "Separate experimental vs annotation sources.",
+        safeguard_notice:
+          "Experimentally measured neuronal gene expression changes from Tian et al. are provided as a biological reference. These are not predictions produced by the Btwin model.",
+        provenance: "observed",
+      }).matches[0].classification,
+    ).toBe("Downregulated");
   });
 });

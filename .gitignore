@@ -18,6 +18,10 @@ data/raw/
 data/cache/
 data/priors/
 data/splits/custom-*/
+data/tissue_context/raw/
+data/tissue_context/processed/
+data/neuron_explorer/raw/
+data/neuron_explorer/processed/
 checkpoints/
 
 # Environment variables & secrets

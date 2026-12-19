@@ -4,12 +4,21 @@ export const BTWIN_ROUTES = {
   SIMULATOR: "/simulator",
   LAB: "/lab",
   EVALUATION: "/evaluation",
+  TISSUE_CONTEXT: "/tissue-context",
+  NEURON_EXPLORER: "/neuron-explorer",
 } as const;
 
 export type BtwinRoutePath = (typeof BTWIN_ROUTES)[keyof typeof BTWIN_ROUTES];
 
 export interface NavigationItem {
-  readonly id: "dashboard" | "datasets" | "simulator" | "lab" | "evaluation";
+  readonly id:
+    | "dashboard"
+    | "datasets"
+    | "simulator"
+    | "lab"
+    | "evaluation"
+    | "tissue-context"
+    | "neuron-explorer";
   readonly label: string;
   readonly href: BtwinRoutePath;
   readonly description: string;
@@ -45,6 +54,20 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
     label: "Benchmarks",
     href: BTWIN_ROUTES.EVALUATION,
     description: "Mandatory baseline comparison and EVAL_REPORT.md export",
+  },
+  {
+    id: "tissue-context",
+    label: "Tissue Context",
+    href: BTWIN_ROUTES.TISSUE_CONTEXT,
+    description:
+      "Human Protein Atlas reference tissue RNA filtering and comparison",
+  },
+  {
+    id: "neuron-explorer",
+    label: "Neuron Experiment Explorer",
+    href: BTWIN_ROUTES.NEURON_EXPLORER,
+    description:
+      "Published Tian et al. (GSE152988) PSAP knockout differential expression in human neurons",
   },
 ] as const;
 

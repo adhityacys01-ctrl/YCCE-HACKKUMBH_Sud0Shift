@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.schemas import (
@@ -16,10 +16,23 @@ from backend.app.schemas import (
     GeneDirectoryResponse,
     HealthResponse,
     MetricsResponse,
+    NeuronAnalyzeRequest,
+    NeuronAnalyzeResponse,
+    NeuronExperimentsResponse,
+    NeuronGeneDetailResponse,
+    NeuronMetadataResponse,
+    NeuronStatusResponse,
     PredictionRequest,
     PredictionResponse,
     RunNextRoundRequest,
     StartExperimentRequest,
+    TissueAnalyzeRequest,
+    TissueAnalyzeResponse,
+    TissueCompareRequest,
+    TissueCompareResponse,
+    TissueContextMetadataResponse,
+    TissueContextStatusResponse,
+    TissueDirectoryResponse,
     UncertaintyResponse,
 )
 from backend.app.service import BtwinService
@@ -217,5 +230,100 @@ def export_evaluation(
 ) -> EvaluationExportResponse:
     try:
         return get_service().export_evaluation(dataset_id=datasetId, experiment_id=experimentId)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/tissue-context/status", response_model=TissueContextStatusResponse)
+def tissue_context_status() -> TissueContextStatusResponse:
+    return get_service().get_tissue_context_status()
+
+
+@app.get("/api/tissue-context/tissues", response_model=TissueDirectoryResponse)
+def tissue_context_tissues(search: str | None = Query(default=None)) -> TissueDirectoryResponse:
+    return get_service().list_tissues(search=search)
+
+
+@app.get("/api/tissue-context/metadata", response_model=TissueContextMetadataResponse)
+def tissue_context_metadata() -> TissueContextMetadataResponse:
+    return get_service().get_tissue_context_metadata()
+
+
+@app.post("/api/tissue-context/analyze", response_model=TissueAnalyzeResponse)
+def tissue_context_analyze(req: TissueAnalyzeRequest) -> TissueAnalyzeResponse:
+    try:
+        return get_service().analyze_tissue_context(req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/tissue-context/compare", response_model=TissueCompareResponse)
+def tissue_context_compare(req: TissueCompareRequest) -> TissueCompareResponse:
+    try:
+        return get_service().compare_tissue_context(req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/neurons/status", response_model=NeuronStatusResponse)
+def neurons_status() -> NeuronStatusResponse:
+    return get_service().get_neuron_status()
+
+
+@app.get("/api/neurons/experiments", response_model=NeuronExperimentsResponse)
+def neurons_experiments() -> NeuronExperimentsResponse:
+    return get_service().get_neuron_experiments()
+
+
+@app.get("/api/neurons/metadata", response_model=NeuronMetadataResponse)
+def neurons_metadata() -> NeuronMetadataResponse:
+    return get_service().get_neuron_metadata()
+
+
+@app.post("/api/neurons/analyze", response_model=NeuronAnalyzeResponse)
+def neurons_analyze(req: NeuronAnalyzeRequest) -> NeuronAnalyzeResponse:
+    try:
+        return get_service().analyze_neurons(req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/neurons/genes/{gene_id}", response_model=NeuronGeneDetailResponse)
+def neurons_gene_detail(gene_id: str) -> NeuronGeneDetailResponse:
+    try:
+        return get_service().get_neuron_gene_detail(gene_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/neurons/export")
+def neurons_export(
+    experiment: str = Query(default="PSAP_KO_vs_WT"),
+    max_adjusted_pvalue: float = Query(default=0.05, gt=0.0, le=1.0),
+    min_absolute_log2fc: float = Query(default=1.0, ge=0.0),
+    classification: str = Query(default="all"),
+    search: str | None = Query(default=None),
+) -> Response:
+    try:
+        csv_payload = get_service().export_neuron_csv(
+            experiment=experiment,
+            max_adjusted_pvalue=max_adjusted_pvalue,
+            min_absolute_log2fc=min_absolute_log2fc,
+            classification=classification,
+            search=search,
+        )
+        return Response(
+            content=csv_payload,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="btwin_neuron_gse152988_psap_ko_vs_wt.csv"'
+            },
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

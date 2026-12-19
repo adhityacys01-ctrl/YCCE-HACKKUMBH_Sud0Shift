@@ -31,13 +31,38 @@ from backend.app.schemas import (
     GeneEntry,
     HealthResponse,
     MetricsResponse,
+    NeuronAnalyzeRequest,
+    NeuronAnalyzeResponse,
+    NeuronExperimentInfo,
+    NeuronExperimentsResponse,
+    NeuronGeneDetailResponse,
+    NeuronGeneRecord,
+    NeuronMetadataResponse,
+    NeuronStatusResponse,
+    NeuronSummaryStats,
+    NeuronTissueRefItem,
+    NeuronVolcanoData,
     PredictedGeneShift,
     PredictionRequest,
     PredictionResponse,
+    TissueAnalyzeRequest,
+    TissueAnalyzeResponse,
+    TissueCompareRequest,
+    TissueCompareResponse,
+    TissueComparisonGeneRow,
+    TissueContextMetadataResponse,
+    TissueContextStatusResponse,
+    TissueDirectoryItem,
+    TissueDirectoryResponse,
+    TissueGeneResult,
+    TissueHeatmapColumn,
+    TissueHeatmapRow,
     UncertaintyCalibrationPoint,
     UncertaintyQuantileSummary,
     UncertaintyResponse,
 )
+from backend.ml.neuron_explorer import NEURON_SAFEGUARD_NOTICE, NeuronExplorerStore
+from backend.ml.tissue_context import SAFEGUARD_NOTICE, TissueContextStore
 from backend.ml.acquisition import select_batch_uncertainty_diversity
 from backend.ml.config import (
     ACTIVE_LEARNING_BATCH_SIZE,
@@ -133,6 +158,18 @@ class LoadedDatasetContext:
 
 
 @dataclass
+class CachedFullPrediction:
+    dataset_id: str
+    cell_line: str
+    target_gene: str
+    split_label: str
+    delta_vec: np.ndarray  # float32, shape (N_hvgs,)
+    sigma_vec: np.ndarray  # float32, shape (N_hvgs,)
+    model_version: str
+    seed: int
+
+
+@dataclass
 class ActiveExperimentSession:
     experiment_id: str
     dataset_id: str
@@ -163,6 +200,9 @@ class BtwinService:
         self.active_dataset_id: str = "k562"
         self.experiments: dict[str, ActiveExperimentSession] = {}
         self.latest_experiment_by_dataset: dict[str, str] = {}
+        self.prediction_cache: dict[tuple[str, str, int], CachedFullPrediction] = {}
+        self.tissue_store: TissueContextStore = TissueContextStore.load_or_initialize()
+        self.neuron_store: NeuronExplorerStore = NeuronExplorerStore.load_or_initialize()
 
         self._load_registered_datasets()
 
@@ -241,6 +281,13 @@ class BtwinService:
 
         train_ad = ad.read_h5ad(train_path)
         ensembl_ids = (
+            train_ad.var["ensembl_id"].astype(str).tolist()
+            if "ensembl_id" in train_ad.var.columns
+            else [None] * len(hvg_names)
+        )
+
+        train_ad = ad.read_h5ad(train_path)
+        upload_ensembl_ids = (
             train_ad.var["ensembl_id"].astype(str).tolist()
             if "ensembl_id" in train_ad.var.columns
             else [None] * len(hvg_names)
@@ -420,6 +467,13 @@ class BtwinService:
         train_genes, y_train, ctrl_mean, ctrl_std, hvg_names = _extract_split_arrays(train_path)
         blind_genes, y_blind, _, _, _ = _extract_split_arrays(blind_path)
 
+        train_ad = ad.read_h5ad(train_path)
+        upload_ensembl_ids = (
+            train_ad.var["ensembl_id"].astype(str).tolist()
+            if "ensembl_id" in train_ad.var.columns
+            else [None] * len(hvg_names)
+        )
+
         x_train, _ = _build_prior_matrix(train_genes, self.priors)
         x_blind, _ = _build_prior_matrix(blind_genes, self.priors)
 
@@ -466,7 +520,7 @@ class BtwinService:
             ctrl_mean=ctrl_mean,
             ctrl_std=ctrl_std,
             hvg_names=hvg_names,
-            hvg_ensembl_ids=[None] * len(hvg_names),
+            hvg_ensembl_ids=upload_ensembl_ids,
             control_count=int(manifest["control_count"]),
             split_seed=split_seed,
             leakage_verified=bool(manifest["zero_overlap_verified"]),
@@ -1215,3 +1269,710 @@ class BtwinService:
             generatedAt=_utc_now_iso(),
             provenance="observed",
         )
+
+    def _resolve_dataset_by_cell_line_or_id(self, cell_line_or_id: str) -> LoadedDatasetContext:
+        raw = cell_line_or_id.strip()
+        if not raw:
+            raise ValueError("cell_line must be non-empty.")
+        key_lower = raw.lower()
+        if key_lower in self.datasets:
+            return self.datasets[key_lower]
+        for ctx in self.datasets.values():
+            if ctx.cell_line.lower() == key_lower or ctx.dataset_id.lower() == key_lower:
+                return ctx
+        available = ", ".join(sorted(ctx.cell_line for ctx in self.datasets.values()))
+        raise KeyError(f"Unsupported cell_line '{cell_line_or_id}'. Available: {available}.")
+
+    def _get_or_run_full_prediction(
+        self,
+        dataset_id: str,
+        target_gene: str,
+        seed: int = 42,
+    ) -> tuple[CachedFullPrediction, LoadedDatasetContext, bool]:
+        ctx = self._require_dataset(dataset_id)
+        target = target_gene.strip().upper()
+        if not target:
+            raise ValueError("target_gene must be non-empty.")
+
+        known_targets = set(ctx.train_genes) | set(ctx.blind_genes) | set(self.priors.gene_to_idx.keys())
+        if target not in known_targets:
+            raise KeyError(
+                f"Target gene '{target}' was not found in {ctx.cell_line} perturbation targets or frozen biological priors."
+            )
+
+        cache_key = (ctx.dataset_id, target, int(seed))
+        cached = self.prediction_cache.get(cache_key)
+        if cached is not None:
+            return cached, ctx, True
+
+        n_train_split = int(round(0.85 * len(ctx.train_genes)))
+        if target in set(ctx.blind_genes):
+            split_label = "blind"
+        elif target in set(ctx.train_genes[n_train_split:]):
+            split_label = "dev"
+        elif target in set(ctx.train_genes[:n_train_split]):
+            split_label = "train"
+        else:
+            split_label = "unseen"
+
+        x_query, _ = _build_prior_matrix([target], self.priors)
+        pred = ctx.ensemble.predict(x_query)
+        cached = CachedFullPrediction(
+            dataset_id=ctx.dataset_id,
+            cell_line=ctx.cell_line,
+            target_gene=target,
+            split_label=split_label,
+            delta_vec=np.asarray(pred.mean_delta[0], dtype=np.float32).copy(),
+            sigma_vec=np.asarray(pred.epistemic_std_per_gene[0], dtype=np.float32).copy(),
+            model_version=f"Ridge+ResidualMLP-{len(ctx.ensemble.models)}xEnsemble-v3.0 (RTX3050)",
+            seed=int(seed),
+        )
+        self.prediction_cache[cache_key] = cached
+        return cached, ctx, False
+
+    @staticmethod
+    def _direction_label(delta_val: float) -> str:
+        if delta_val > 0.0:
+            return "increase"
+        if delta_val < 0.0:
+            return "decrease"
+        return "neutral"
+
+    def get_tissue_context_status(self) -> TissueContextStatusResponse:
+        meta = self.tissue_store.metadata
+        return TissueContextStatusResponse(
+            status="ready",
+            dataset_ready=bool(meta.get("processed_row_count", 0) > 0),
+            hpa_version=str(meta.get("hpa_version", "unknown")),
+            unique_genes=int(meta.get("unique_ensembl_genes", 0)),
+            unique_tissues=int(meta.get("unique_tissues", 0)),
+            valid_measurements=int(meta.get("processed_row_count", 0)),
+            cached_predictions=len(self.prediction_cache),
+            available_cell_lines=[ctx.cell_line for ctx in self.datasets.values()],
+            safeguard_notice=SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    def list_tissues(self, search: str | None = None) -> TissueDirectoryResponse:
+        rows = [TissueDirectoryItem(**item) for item in self.tissue_store.list_tissues(search=search)]
+        return TissueDirectoryResponse(
+            hpa_version=str(self.tissue_store.metadata.get("hpa_version", "unknown")),
+            total=len(rows),
+            tissues=rows,
+            provenance="observed",
+        )
+
+    def get_tissue_context_metadata(self) -> TissueContextMetadataResponse:
+        meta = self.tissue_store.metadata
+        return TissueContextMetadataResponse(
+            module=str(meta.get("module", "Btwin Tissue Context Intelligence")),
+            hpa_version=str(meta.get("hpa_version", "unknown")),
+            source_url=str(meta.get("source_url", "")),
+            download_page_url=str(meta.get("download_page_url", "")),
+            licence_page_url=str(meta.get("licence_page_url", "")),
+            license=str(meta.get("license", "")),
+            attribution=str(meta.get("attribution", "")),
+            downloaded_at=str(meta.get("downloaded_at", "")),
+            processed_at=str(meta.get("processed_at", "")),
+            zip_sha256=meta.get("zip_sha256"),
+            tsv_sha256=meta.get("tsv_sha256"),
+            parquet_sha256=meta.get("parquet_sha256"),
+            detected_columns=dict(meta.get("detected_columns", {})),
+            raw_row_count=int(meta.get("raw_row_count", 0)),
+            processed_row_count=int(meta.get("processed_row_count", 0)),
+            unique_ensembl_genes=int(meta.get("unique_ensembl_genes", 0)),
+            unique_gene_symbols=int(meta.get("unique_gene_symbols", 0)),
+            unique_tissues=int(meta.get("unique_tissues", 0)),
+            exact_duplicates_removed=int(meta.get("exact_duplicates_removed", 0)),
+            duplicate_gene_tissue_pairs_resolved=int(meta.get("duplicate_gene_tissue_pairs_resolved", 0)),
+            duplicate_resolution_rule=str(meta.get("duplicate_resolution_rule", "")),
+            missing_or_invalid_ntpm_rows=int(meta.get("missing_or_invalid_ntpm_rows", 0)),
+            implicit_missing_gene_tissue_pairs=int(meta.get("implicit_missing_gene_tissue_pairs", 0)),
+            safeguard_notice=SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    def analyze_tissue_context(self, req: TissueAnalyzeRequest) -> TissueAnalyzeResponse:
+        ctx = self._resolve_dataset_by_cell_line_or_id(req.cell_line)
+        tissue_id = self.tissue_store.resolve_tissue_id(req.tissue)
+        tissue_meta = self.tissue_store.tissue_meta_by_id[tissue_id]
+        tissue_name = str(tissue_meta["tissue_name"])
+
+        cached, ctx, cache_hit = self._get_or_run_full_prediction(
+            dataset_id=ctx.dataset_id,
+            target_gene=req.target_gene,
+            seed=req.seed,
+        )
+
+        mapped = self.tissue_store.map_dataset_genes(ctx.hvg_names, ctx.hvg_ensembl_ids)
+        ntpm_vec = self.tissue_store.lookup_tissue_values(mapped, tissue_id)
+
+        total_genes = len(ctx.hvg_names)
+        matched_count = 0
+        tissue_relevant_count = 0
+        below_threshold_count = 0
+        missing_measurement_count = 0
+        ambiguous_count = 0
+        unmatched_count = 0
+
+        all_rows: list[TissueGeneResult] = []
+        relevant_rows: list[TissueGeneResult] = []
+        delta_vec = cached.delta_vec
+        sigma_vec = cached.sigma_vec
+
+        abs_order = np.argsort(np.abs(delta_vec))[::-1]
+        for idx in abs_order:
+            mg = mapped[int(idx)]
+            delta_val = round(float(delta_vec[int(idx)]), 5)
+            sigma_val = round(float(sigma_vec[int(idx)]), 5)
+            raw_ntpm = float(ntpm_vec[int(idx)])
+            rank_score = round(abs(delta_val), 5)
+
+            if mg.mapping_status == "matched":
+                matched_count += 1
+                if np.isnan(raw_ntpm):
+                    status = "missing_measurement"
+                    missing_measurement_count += 1
+                    ntpm_val: float | None = None
+                    is_relevant = False
+                else:
+                    status = "matched"
+                    ntpm_val = round(raw_ntpm, 3)
+                    is_relevant = bool(raw_ntpm >= req.min_ntpm)
+                    if is_relevant:
+                        tissue_relevant_count += 1
+                    else:
+                        below_threshold_count += 1
+            elif mg.mapping_status == "ambiguous":
+                status = "ambiguous"
+                ambiguous_count += 1
+                ntpm_val = None
+                is_relevant = False
+            else:
+                status = "unmatched"
+                unmatched_count += 1
+                ntpm_val = None
+                is_relevant = False
+
+            row = TissueGeneResult(
+                gene=mg.gene_symbol,
+                ensembl_id=mg.ensembl_id_normalized or mg.ensembl_id_input,
+                predicted_delta=delta_val,
+                predicted_uncertainty=sigma_val,
+                ntpm=ntpm_val,
+                direction=self._direction_label(delta_val),  # type: ignore[arg-type]
+                mapping_status=status,  # type: ignore[arg-type]
+                tissue_relevant=is_relevant,
+                ranking_score=rank_score,
+            )
+            all_rows.append(row)
+            if is_relevant:
+                relevant_rows.append(row)
+
+        top_results = relevant_rows[: req.top_k]
+        coverage = round(matched_count / max(1, total_genes), 4)
+
+        # Build multi-tissue HPA nTPM heatmap across top selected genes (preferring tissue-relevant rows)
+        heatmap_cols = self.tissue_store.select_heatmap_tissues(primary_tissue_id=tissue_id, max_tissues=8)
+        heatmap_tissues = [
+            TissueHeatmapColumn(tissue_id=c["tissueId"], tissue_name=c["tissueName"]) for c in heatmap_cols
+        ]
+        gene_to_idx = {mg.gene_symbol: i for i, mg in enumerate(mapped)}
+        heatmap_candidates = top_results[:18] if top_results else all_rows[:18]
+        tissue_matrices = [
+            self.tissue_store.lookup_tissue_values(mapped, c["tissueId"]) for c in heatmap_cols
+        ]
+        heatmap_rows: list[TissueHeatmapRow] = []
+        for g_row in heatmap_candidates:
+            g_idx = gene_to_idx.get(g_row.gene)
+            if g_idx is None:
+                continue
+            vals: list[float | None] = []
+            for t_vec in tissue_matrices:
+                v = float(t_vec[g_idx])
+                vals.append(None if np.isnan(v) else round(v, 3))
+            heatmap_rows.append(
+                TissueHeatmapRow(
+                    gene=g_row.gene,
+                    ensembl_id=g_row.ensembl_id,
+                    predicted_delta=g_row.predicted_delta,
+                    ntpm_by_tissue=vals,
+                )
+            )
+
+        up_rel = sum(1 for r in relevant_rows if r.predicted_delta > 0)
+        down_rel = sum(1 for r in relevant_rows if r.predicted_delta < 0)
+        lead_str = ", ".join(
+            f"{r.gene} ({'+' if r.predicted_delta >= 0 else ''}{r.predicted_delta:.3f} Δy, {r.ntpm:.1f} nTPM)"
+            for r in top_results[:3]
+            if r.ntpm is not None
+        )
+        interpretation = (
+            f"For {cached.target_gene} perturbation in {ctx.cell_line}, {matched_count}/{total_genes} predicted genes "
+            f"({coverage * 100:.1f}%) matched HPA Ensembl IDs. In {tissue_name} at ≥ {req.min_ntpm:g} nTPM, "
+            f"{tissue_relevant_count} genes qualify ({up_rel} predicted increases, {down_rel} predicted decreases; "
+            f"{below_threshold_count} below threshold, {missing_measurement_count} missing HPA measurements). "
+            + (f"Highest-magnitude qualifying shifts: {lead_str}." if lead_str else "No genes met the expression threshold.")
+        )
+
+        return TissueAnalyzeResponse(
+            cell_line=ctx.cell_line,
+            dataset_id=ctx.dataset_id,
+            target_gene=cached.target_gene,
+            split=cached.split_label,  # type: ignore[arg-type]
+            tissue=tissue_name,
+            tissue_id=tissue_id,
+            min_ntpm=req.min_ntpm,
+            top_k=req.top_k,
+            model_version=cached.model_version,
+            prediction_cache_hit=cache_hit,
+            total_predicted_genes=total_genes,
+            matched_genes=matched_count,
+            tissue_relevant_genes=tissue_relevant_count,
+            below_threshold_genes=below_threshold_count,
+            missing_measurement_genes=missing_measurement_count,
+            ambiguous_genes=ambiguous_count,
+            unmatched_genes=unmatched_count,
+            mapping_coverage=coverage,
+            results=top_results,
+            all_genes=all_rows,
+            heatmap_tissues=heatmap_tissues,
+            heatmap_rows=heatmap_rows,
+            interpretation_summary=interpretation,
+            safeguard_notice=SAFEGUARD_NOTICE,
+            provenance="predicted",
+        )
+
+    def compare_tissue_context(self, req: TissueCompareRequest) -> TissueCompareResponse:
+        ctx = self._resolve_dataset_by_cell_line_or_id(req.cell_line)
+        tissue_a_id = self.tissue_store.resolve_tissue_id(req.tissue_a)
+        tissue_b_id = self.tissue_store.resolve_tissue_id(req.tissue_b)
+        tissue_a_name = str(self.tissue_store.tissue_meta_by_id[tissue_a_id]["tissue_name"])
+        tissue_b_name = str(self.tissue_store.tissue_meta_by_id[tissue_b_id]["tissue_name"])
+
+        cached, ctx, cache_hit = self._get_or_run_full_prediction(
+            dataset_id=ctx.dataset_id,
+            target_gene=req.target_gene,
+            seed=req.seed,
+        )
+
+        mapped = self.tissue_store.map_dataset_genes(ctx.hvg_names, ctx.hvg_ensembl_ids)
+        ntpm_a_vec = self.tissue_store.lookup_tissue_values(mapped, tissue_a_id)
+        ntpm_b_vec = self.tissue_store.lookup_tissue_values(mapped, tissue_b_id)
+
+        total_genes = len(ctx.hvg_names)
+        matched_count = sum(1 for m in mapped if m.mapping_status == "matched")
+        both_count = 0
+        only_a_count = 0
+        only_b_count = 0
+        below_both_count = 0
+        unmatched_or_missing_count = 0
+
+        rows: list[TissueComparisonGeneRow] = []
+        abs_order = np.argsort(np.abs(cached.delta_vec))[::-1]
+        for idx in abs_order:
+            i = int(idx)
+            mg = mapped[i]
+            delta_val = round(float(cached.delta_vec[i]), 5)
+            sigma_val = round(float(cached.sigma_vec[i]), 5)
+            raw_a = float(ntpm_a_vec[i])
+            raw_b = float(ntpm_b_vec[i])
+
+            def _status_and_val(val: float) -> tuple[str, float | None]:
+                if mg.mapping_status == "matched":
+                    if np.isnan(val):
+                        return "missing_measurement", None
+                    return "matched", round(val, 3)
+                if mg.mapping_status == "ambiguous":
+                    return "ambiguous", None
+                return "unmatched", None
+
+            st_a, val_a = _status_and_val(raw_a)
+            st_b, val_b = _status_and_val(raw_b)
+            rel_a = st_a == "matched" and val_a is not None and val_a >= req.min_ntpm
+            rel_b = st_b == "matched" and val_b is not None and val_b >= req.min_ntpm
+
+            if rel_a and rel_b:
+                cat = "both"
+                both_count += 1
+            elif rel_a and not rel_b and st_b == "matched":
+                cat = "only_a"
+                only_a_count += 1
+            elif rel_b and not rel_a and st_a == "matched":
+                cat = "only_b"
+                only_b_count += 1
+            elif st_a == "matched" and st_b == "matched" and not rel_a and not rel_b:
+                cat = "below_both"
+                below_both_count += 1
+            else:
+                # Edge case where one tissue meets threshold while the other has a missing HPA value
+                if rel_a:
+                    cat = "only_a"
+                    only_a_count += 1
+                elif rel_b:
+                    cat = "only_b"
+                    only_b_count += 1
+                else:
+                    cat = "unmatched_or_missing"
+                    unmatched_or_missing_count += 1
+
+            rows.append(
+                TissueComparisonGeneRow(
+                    gene=mg.gene_symbol,
+                    ensembl_id=mg.ensembl_id_normalized or mg.ensembl_id_input,
+                    predicted_delta=delta_val,
+                    predicted_uncertainty=sigma_val,
+                    direction=self._direction_label(delta_val),  # type: ignore[arg-type]
+                    mapping_status_a=st_a,  # type: ignore[arg-type]
+                    mapping_status_b=st_b,  # type: ignore[arg-type]
+                    ntpm_a=val_a,
+                    ntpm_b=val_b,
+                    category=cat,  # type: ignore[arg-type]
+                    ranking_score=round(abs(delta_val), 5),
+                )
+            )
+
+        coverage = round(matched_count / max(1, total_genes), 4)
+        interpretation = (
+            f"Comparing {tissue_a_name} vs. {tissue_b_name} on identical {ctx.cell_line} predicted shifts for "
+            f"{cached.target_gene} at ≥ {req.min_ntpm:g} nTPM: {both_count} genes meet the threshold in both tissues, "
+            f"{only_a_count} only in {tissue_a_name}, {only_b_count} only in {tissue_b_name}, "
+            f"{below_both_count} fall below threshold in both, and {unmatched_or_missing_count} are unmatched or missing HPA measurements."
+        )
+
+        return TissueCompareResponse(
+            cell_line=ctx.cell_line,
+            dataset_id=ctx.dataset_id,
+            target_gene=cached.target_gene,
+            split=cached.split_label,  # type: ignore[arg-type]
+            tissue_a=tissue_a_name,
+            tissue_a_id=tissue_a_id,
+            tissue_b=tissue_b_name,
+            tissue_b_id=tissue_b_id,
+            min_ntpm=req.min_ntpm,
+            model_version=cached.model_version,
+            prediction_cache_hit=cache_hit,
+            total_predicted_genes=total_genes,
+            matched_genes=matched_count,
+            mapping_coverage=coverage,
+            expressed_both_count=both_count,
+            only_tissue_a_count=only_a_count,
+            only_tissue_b_count=only_b_count,
+            below_threshold_both_count=below_both_count,
+            unmatched_or_missing_count=unmatched_or_missing_count,
+            tissue_a_relevant_count=both_count + only_a_count,
+            tissue_b_relevant_count=both_count + only_b_count,
+            comparison_rows=rows,
+            interpretation_summary=interpretation,
+            safeguard_notice=SAFEGUARD_NOTICE,
+            provenance="predicted",
+        )
+
+    def get_neuron_status(self) -> NeuronStatusResponse:
+        meta = self.neuron_store.metadata
+        return NeuronStatusResponse(
+            status="ready",
+            dataset_ready=int(meta.get("total_measured_genes", 0)) > 0,
+            accession=str(meta.get("accession", "GSE152988")),
+            pubmed_id=str(meta.get("pubmed_id", "34031600")),
+            study=str(meta.get("study", "Tian et al. (2021), Nature Neuroscience")),
+            cell_type=str(meta.get("cell_type", "Human iPSC-derived neurons")),
+            target_gene=str(meta.get("target_gene", "PSAP")),
+            experiment_id=str(meta.get("experiment_id", "PSAP_KO_vs_WT")),
+            contrast_verified=bool(meta.get("contrast_verified", False)),
+            total_measured_genes=int(meta.get("total_measured_genes", 0)),
+            valid_padj_genes=int(meta.get("valid_padj_count", 0)),
+            valid_pvalue_genes=int(meta.get("valid_pvalue_count", 0)),
+            missing_padj_genes=int(meta.get("missing_padj_count", 0)),
+            safeguard_notice=NEURON_SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    def get_neuron_experiments(self) -> NeuronExperimentsResponse:
+        meta = self.neuron_store.metadata
+        info = NeuronExperimentInfo(
+            experiment_id=str(meta.get("experiment_id", "PSAP_KO_vs_WT")),
+            label="PSAP Knockout vs. Wild Type (Human iPSC Neurons)",
+            cell_type=str(meta.get("cell_type", "Human iPSC-derived neurons")),
+            target_gene=str(meta.get("target_gene", "PSAP")),
+            raw_contrast_label=str(meta.get("raw_contrast_label", "")),
+            normalized_contrast_label=str(meta.get("normalized_contrast_label", "")),
+            contrast_verified=bool(meta.get("contrast_verified", False)),
+            verification_detail=str(meta.get("verification_detail", "")),
+            default_max_adjusted_pvalue=0.05,
+            default_min_absolute_log2fc=1.0,
+        )
+        return NeuronExperimentsResponse(experiments=[info], provenance="observed")
+
+    def get_neuron_metadata(self) -> NeuronMetadataResponse:
+        meta = self.neuron_store.metadata
+        return NeuronMetadataResponse(
+            module=str(meta.get("module", "Btwin Neuron Experiment Explorer")),
+            experiment_id=str(meta.get("experiment_id", "PSAP_KO_vs_WT")),
+            accession=str(meta.get("accession", "GSE152988")),
+            geo_page_url=str(meta.get("geo_page_url", "")),
+            source_url=str(meta.get("source_url", "")),
+            original_filename=str(meta.get("original_filename", "")),
+            study=str(meta.get("study", "")),
+            title=str(meta.get("title", "")),
+            pubmed_id=str(meta.get("pubmed_id", "")),
+            cell_type=str(meta.get("cell_type", "")),
+            target_gene=str(meta.get("target_gene", "PSAP")),
+            geo_summary=str(meta.get("geo_summary", "")),
+            downloaded_at=str(meta.get("downloaded_at", "")),
+            processed_at=str(meta.get("processed_at", "")),
+            gz_sha256=meta.get("gz_sha256"),
+            csv_sha256=meta.get("csv_sha256"),
+            parquet_sha256=meta.get("parquet_sha256"),
+            detected_columns=dict(meta.get("detected_columns", {})),
+            raw_row_count=int(meta.get("raw_row_count", 0)),
+            total_measured_genes=int(meta.get("total_measured_genes", 0)),
+            unique_ensembl_genes=int(meta.get("unique_ensembl_genes", 0)),
+            unique_gene_symbols=int(meta.get("unique_gene_symbols", 0)),
+            duplicate_symbol_rows=int(meta.get("duplicate_symbol_rows", 0)),
+            duplicate_ensembl_removed=int(meta.get("duplicate_ensembl_removed", 0)),
+            valid_pvalue_count=int(meta.get("valid_pvalue_count", 0)),
+            missing_pvalue_count=int(meta.get("missing_pvalue_count", 0)),
+            valid_padj_count=int(meta.get("valid_padj_count", 0)),
+            missing_padj_count=int(meta.get("missing_padj_count", 0)),
+            contrast_verified=bool(meta.get("contrast_verified", False)),
+            inverted_to_ko_vs_wt=bool(meta.get("inverted_to_ko_vs_wt", False)),
+            raw_contrast_label=str(meta.get("raw_contrast_label", "")),
+            normalized_contrast_label=str(meta.get("normalized_contrast_label", "")),
+            verification_detail=str(meta.get("verification_detail", "")),
+            safeguard_notice=NEURON_SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    @staticmethod
+    def _df_row_to_neuron_record(row: Any) -> NeuronGeneRecord:
+        return NeuronGeneRecord(
+            ensembl_id=str(row.ensembl_id),
+            gene_symbol=str(row.gene_symbol),
+            base_mean=None if np.isnan(row.base_mean) else round(float(row.base_mean), 4),
+            log2fc=round(float(row.log2fc), 6),
+            raw_log2fc=round(float(row.raw_log2fc), 6),
+            lfc_se=round(float(row.lfc_se), 6),
+            stat=round(float(row.stat), 6),
+            pvalue=None if np.isnan(row.pvalue) else float(row.pvalue),
+            padj=None if np.isnan(row.padj) else float(row.padj),
+            classification=row.classification,
+        )
+
+    def analyze_neurons(self, req: NeuronAnalyzeRequest) -> NeuronAnalyzeResponse:
+        import pandas as pd
+
+        work, cache_hit = self.neuron_store.get_classified_frame(
+            experiment=req.experiment,
+            max_adjusted_pvalue=req.max_adjusted_pvalue,
+            min_absolute_log2fc=req.min_absolute_log2fc,
+        )
+        meta = self.neuron_store.metadata
+
+        cls_counts = work["classification"].value_counts().to_dict()
+        up_count = int(cls_counts.get("Upregulated", 0))
+        down_count = int(cls_counts.get("Downregulated", 0))
+        not_sig_count = int(cls_counts.get("Not significant", 0))
+        unknown_count = int(cls_counts.get("Unknown", 0))
+
+        summary = NeuronSummaryStats(
+            total_measured_genes=int(len(work)),
+            valid_padj_genes=int(work["padj"].notna().sum()),
+            valid_pvalue_genes=int(work["pvalue"].notna().sum()),
+            upregulated_genes=up_count,
+            downregulated_genes=down_count,
+            significant_genes=up_count + down_count,
+            not_significant_genes=not_sig_count,
+            missing_significance_genes=unknown_count,
+        )
+
+        # Top changed genes (prefer significant DEGs when present; fallback to valid padj genes if strict thresholds yield 0)
+        sig_subset = work.loc[work["classification"].isin(["Upregulated", "Downregulated"])]
+        top_pool = sig_subset if len(sig_subset) > 0 else work.loc[work["padj"].notna()]
+        if req.sort_top_by == "abs_log2fc":
+            top_df = top_pool.sort_values(["abs_log2fc", "padj"], ascending=[False, True], na_position="last").head(
+                req.top_k
+            )
+        else:
+            top_df = top_pool.sort_values(["padj", "abs_log2fc"], ascending=[True, False], na_position="last").head(
+                req.top_k
+            )
+        top_changes = [self._df_row_to_neuron_record(r) for r in top_df.itertuples(index=False)]
+
+        # Volcano plot vectors (omit rows whose selected p-value metric is missing; safely clamp exact zeros if any)
+        p_col = req.pvalue_scale
+        has_p_mask = work[p_col].notna()
+        excluded_missing = int((~has_p_mask).sum())
+        v_df = work.loc[has_p_mask]
+        p_vals_raw = v_df[p_col].to_numpy(dtype=np.float64)
+        clamped_zero = int((p_vals_raw <= 0.0).sum())
+        safe_p = np.where(p_vals_raw <= 0.0, 1e-300, p_vals_raw)
+        neg_log10 = -np.log10(safe_p)
+
+        padj_list = [None if pd.isna(v) else float(v) for v in v_df["padj"].tolist()]
+        volcano = NeuronVolcanoData(
+            pvalue_scale=req.pvalue_scale,
+            ensembl_ids=v_df["ensembl_id"].astype(str).tolist(),
+            genes=v_df["gene_symbol"].astype(str).tolist(),
+            log2fc=[round(float(x), 5) for x in v_df["log2fc"].tolist()],
+            neg_log10_p=[round(float(x), 5) for x in neg_log10.tolist()],
+            pvalue_values=[float(v) for v in p_vals_raw.tolist()],
+            padj_values=padj_list,
+            classifications=v_df["classification"].astype(str).tolist(),  # type: ignore[arg-type]
+            plotted_count=int(len(v_df)),
+            excluded_missing_count=excluded_missing,
+            clamped_zero_count=clamped_zero,
+        )
+
+        # Table search, filtering, sorting, and pagination
+        table_df = work
+        if req.classification != "all":
+            table_df = table_df.loc[table_df["classification"] == req.classification]
+        if req.search and req.search.strip():
+            q = req.search.strip().upper()
+            mask = table_df["gene_symbol"].astype(str).str.upper().str.contains(q, regex=False) | table_df[
+                "ensembl_id"
+            ].astype(str).str.upper().str.contains(q, regex=False)
+            table_df = table_df.loc[mask]
+
+        sort_col = req.sort_by
+        table_df = table_df.sort_values(sort_col, ascending=req.sort_asc, na_position="last")
+        table_total = int(len(table_df))
+        offset = (req.page - 1) * req.page_size
+        page_df = table_df.iloc[offset : offset + req.page_size]
+        genes_page = [self._df_row_to_neuron_record(r) for r in page_df.itertuples(index=False)]
+
+        top_up = [g for g in top_changes if g.classification == "Upregulated"][:3]
+        top_down = [g for g in top_changes if g.classification == "Downregulated"][:3]
+        up_note = ", ".join(f"{g.gene_symbol} (+{g.log2fc:.2f})" for g in top_up) or "none at current thresholds"
+        down_note = ", ".join(f"{g.gene_symbol} ({g.log2fc:.2f})" for g in top_down) or "none at current thresholds"
+        bio_summary = (
+            f"Published 3'-tag RNA-seq differential expression from Tian et al. (2021, GSE152988) comparing "
+            f"PSAP knockout vs. WT human iPSC-derived neurons cultured in antioxidant-free medium (n=3 replicates/genotype): "
+            f"among {summary.valid_padj_genes:,} genes with valid adjusted p-values out of {summary.total_measured_genes:,} measured "
+            f"({summary.missing_significance_genes:,} missing padj), {summary.significant_genes:,} meet padj < {req.max_adjusted_pvalue} "
+            f"and |log2FC| >= {req.min_absolute_log2fc} ({up_count} upregulated, {down_count} downregulated). "
+            f"Representative increases include {up_note}; decreases include {down_note}."
+        )
+
+        return NeuronAnalyzeResponse(
+            experiment=req.experiment,
+            cell_type=str(meta.get("cell_type", "Human iPSC-derived neurons")),
+            target_gene=str(meta.get("target_gene", "PSAP")),
+            contrast_label=str(meta.get("normalized_contrast_label", "")),
+            contrast_verified=bool(meta.get("contrast_verified", False)),
+            max_adjusted_pvalue=req.max_adjusted_pvalue,
+            min_absolute_log2fc=req.min_absolute_log2fc,
+            top_k=req.top_k,
+            sort_top_by=req.sort_top_by,
+            cache_hit=cache_hit,
+            summary=summary,
+            top_changes=top_changes,
+            volcano=volcano,
+            table_total=table_total,
+            page=req.page,
+            page_size=req.page_size,
+            genes_page=genes_page,
+            biological_context_summary=bio_summary,
+            safeguard_notice=NEURON_SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    def get_neuron_gene_detail(self, gene_id: str) -> NeuronGeneDetailResponse:
+        raw_matches = self.neuron_store.lookup_gene(gene_id)
+        matches = [
+            NeuronGeneRecord(
+                ensembl_id=m["ensembl_id"],
+                gene_symbol=m["gene_symbol"],
+                base_mean=None if m["base_mean"] is None else round(float(m["base_mean"]), 4),
+                log2fc=round(float(m["log2fc"]), 6),
+                raw_log2fc=round(float(m["raw_log2fc"]), 6),
+                lfc_se=round(float(m["lfc_se"]), 6),
+                stat=round(float(m["stat"]), 6),
+                pvalue=m["pvalue"],
+                padj=m["padj"],
+                classification=m["default_classification"],  # type: ignore[arg-type]
+            )
+            for m in raw_matches
+        ]
+
+        primary = matches[0]
+        go_terms = self.priors.go_terms_by_gene.get(primary.gene_symbol.upper(), [])[:8]
+
+        # Optional reference context from HPA v26.0 across brain/neural + major reference tissues
+        ref_tissue_ids = ["cerebral_cortex", "cerebellum", "hippocampal_formation", "liver", "heart_muscle", "kidney"]
+        mapped = self.tissue_store.map_dataset_genes([primary.gene_symbol], [primary.ensembl_id])
+        mg = mapped[0]
+        hpa_refs: list[NeuronTissueRefItem] = []
+        for tid in ref_tissue_ids:
+            if tid not in self.tissue_store.tissue_meta_by_id:
+                continue
+            tname = str(self.tissue_store.tissue_meta_by_id[tid]["tissue_name"])
+            if mg.mapping_status != "matched":
+                hpa_refs.append(
+                    NeuronTissueRefItem(tissue_id=tid, tissue_name=tname, ntpm=None, status="unmatched")
+                )
+            else:
+                val = float(self.tissue_store.lookup_tissue_values(mapped, tid)[0])
+                if np.isnan(val):
+                    hpa_refs.append(
+                        NeuronTissueRefItem(
+                            tissue_id=tid, tissue_name=tname, ntpm=None, status="missing_measurement"
+                        )
+                    )
+                else:
+                    hpa_refs.append(
+                        NeuronTissueRefItem(
+                            tissue_id=tid, tissue_name=tname, ntpm=round(val, 2), status="matched"
+                        )
+                    )
+
+        return NeuronGeneDetailResponse(
+            query=gene_id,
+            matches=matches,
+            go_biological_process=go_terms,
+            hpa_reference_expression=hpa_refs,
+            source_separation_notice=(
+                "Measured DE values come strictly from Tian et al. (GSE152988) PSAP KO human neurons; "
+                "GO Biological Process terms and HPA reference nTPM values are displayed separately as biological context."
+            ),
+            safeguard_notice=NEURON_SAFEGUARD_NOTICE,
+            provenance="observed",
+        )
+
+    def export_neuron_csv(
+        self,
+        experiment: str = "PSAP_KO_vs_WT",
+        max_adjusted_pvalue: float = 0.05,
+        min_absolute_log2fc: float = 1.0,
+        classification: str = "all",
+        search: str | None = None,
+    ) -> str:
+        work, _ = self.neuron_store.get_classified_frame(
+            experiment=experiment,
+            max_adjusted_pvalue=max_adjusted_pvalue,
+            min_absolute_log2fc=min_absolute_log2fc,
+        )
+        df = work
+        if classification != "all":
+            df = df.loc[df["classification"] == classification]
+        if search and search.strip():
+            q = search.strip().upper()
+            mask = df["gene_symbol"].astype(str).str.upper().str.contains(q, regex=False) | df[
+                "ensembl_id"
+            ].astype(str).str.upper().str.contains(q, regex=False)
+            df = df.loc[mask]
+
+        cols = [
+            "ensembl_id",
+            "gene_symbol",
+            "base_mean",
+            "log2fc",
+            "raw_log2fc",
+            "lfc_se",
+            "stat",
+            "pvalue",
+            "padj",
+            "classification",
+        ]
+        return df[cols].to_csv(index=False)
