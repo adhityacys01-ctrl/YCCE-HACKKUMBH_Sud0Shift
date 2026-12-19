@@ -22,17 +22,14 @@ import {
 import { usePrediction, useScience } from "@/hooks/useScience";
 import { useDatasets } from "@/hooks/useBtwinHealth";
 import { running, useWorkspace } from "@/stores/workspace";
-import { targets } from "@/mocks/workspace";
 export default function Dashboard() {
   const router = useRouter();
   const {
-    demo,
     rounds,
     metrics,
     uncertainty,
     next,
     phase,
-    round,
     enabled,
     error,
     retry,
@@ -41,16 +38,15 @@ export default function Dashboard() {
   const { prediction: target, change, start, reset } = useWorkspace();
   const { activeDataset, activeDatasetId } = useDatasets();
   const prediction = usePrediction(target);
-  const count = demo ? round : (rounds.at(-1)?.round ?? 0);
+  const count = rounds.at(-1)?.round ?? 0;
   const busy = running(phase);
-  const available = demo || enabled;
   function run() {
     change({ tab: "Planner" });
-    if (available && !busy) {
-      if (phase !== "Idle") reset(demo, activeDatasetId);
+    if (enabled && !busy) {
+      if (phase !== "Idle") reset(activeDatasetId);
       start(true);
     }
-    router.push(demo ? "/lab?demo=1" : "/lab");
+    router.push("/lab");
   }
   return (
     <div className="stack dashboard">
@@ -64,7 +60,7 @@ export default function Dashboard() {
           <Play size={15} fill="currentColor" />
           {busy
             ? "View experiment"
-            : available
+            : enabled
               ? "Run experiment"
               : "Open planner"}
         </button>
@@ -94,7 +90,7 @@ export default function Dashboard() {
             <Link
               className="icon-link"
               aria-label="View benchmarks"
-              href={demo ? "/evaluation?demo=1" : "/evaluation"}
+              href="/evaluation"
             >
               <ArrowUpRight size={17} />
             </Link>
@@ -103,37 +99,15 @@ export default function Dashboard() {
           {loading ? (
             <div className="chart-loading" />
           ) : (
-            <LearningCurve rounds={rounds} demo={demo} />
+            <LearningCurve rounds={rounds} />
           )}
         </Panel>
         <Panel
           title="Prediction summary"
           action={
-            demo ? (
-              <label>
-                Target gene
-                <select
-                  value={target}
-                  onChange={(e) =>
-                    change({
-                      target: e.target.value,
-                      prediction: e.target.value,
-                    })
-                  }
-                >
-                  {[...new Set([target, ...targets])].map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <Link
-                className="text-link"
-                href={demo ? "/simulator?demo=1" : "/simulator"}
-              >
-                Explore genes ↗
-              </Link>
-            )
+            <Link className="text-link" href="/simulator">
+              Explore genes ↗
+            </Link>
           }
         >
           <Problem error={prediction.error} retry={prediction.refetch} />
@@ -143,10 +117,7 @@ export default function Dashboard() {
             <ShiftChart genes={prediction.data.topDegs} />
           ) : (
             <Empty>
-              <Link
-                className="text-link"
-                href={demo ? "/simulator?demo=1" : "/simulator"}
-              >
+              <Link className="text-link" href="/simulator">
                 Choose a target in the explorer
               </Link>
             </Empty>
@@ -155,12 +126,10 @@ export default function Dashboard() {
       </div>
       <div className="twocol recommendations">
         <Panel
-          title={
-            demo && round < 10 ? "Recommended experiments" : "Latest selections"
-          }
+          title="Latest selections"
           action={
             <Link
-              href={demo ? "/lab?demo=1" : "/lab"}
+              href="/lab"
               onClick={() => change({ tab: "Planner" })}
               className="icon-link"
               aria-label="Open experiment planner"
@@ -169,26 +138,14 @@ export default function Dashboard() {
             </Link>
           }
         >
-          {round === 10 && demo ? (
-            <Empty>
-              All 200 genes acquired.{" "}
-              <Link
-                href={demo ? "/evaluation?demo=1" : "/evaluation"}
-                className="text-link"
-              >
-                View benchmarks
-              </Link>
-            </Empty>
-          ) : (
-            <CandidateTable rows={next} compact />
-          )}
+          <CandidateTable rows={next} compact />
         </Panel>
         <Panel title="Uncertainty calibration">
           <Calibration value={uncertainty} />
         </Panel>
       </div>
       <div className="summary">
-        <Link href={demo ? "/datasets?demo=1" : "/datasets"}>
+        <Link href="/datasets">
           {activeDataset?.cellLine ?? "Dataset"} ·{" "}
           {activeDataset?.status ?? "Unavailable"}
         </Link>
@@ -201,10 +158,11 @@ export default function Dashboard() {
         <span>
           Δ Pearson (DEGs) <b>{fmt(metrics?.deltaPearsonDegs)}</b>
         </span>
-        <Link
-          href={demo ? "/simulator?demo=1" : "/simulator"}
-          className="text-link"
-        >
+        <span>
+          Spearman ρ{" "}
+          <b>{fmt(metrics?.spearmanRho ?? uncertainty?.spearmanRho, 3)}</b>
+        </span>
+        <Link href="/simulator" className="text-link">
           Perturbation Explorer ↗
         </Link>
       </div>

@@ -43,6 +43,7 @@ from backend.ml.config import (
     ACTIVE_LEARNING_BATCH_SIZE,
     ACTIVE_LEARNING_BUDGET,
     ACTIVE_LEARNING_ROUNDS,
+    AL_ENSEMBLE_SIZE,
     ARTIFACTS_DIR,
     CHECKPOINTS_DIR,
     DATA_RAW_DIR,
@@ -59,9 +60,30 @@ from backend.ml.models import (
     ResidualPerturbationMLP,
     get_compute_device,
 )
-from backend.ml.priors import FrozenGenePriors, build_or_load_frozen_priors
+from backend.ml.priors import (
+    FrozenGenePriors,
+    build_or_load_frozen_priors,
+    enrich_go_pathways,
+    load_go_pathway_gene_sets,
+)
 from backend.ml.splits import create_dataset_splits
-from backend.ml.train_k562 import _build_prior_matrix, _extract_split_arrays
+from backend.ml.train_dataset import _build_prior_matrix, _extract_split_arrays
+
+
+DATASET_DISPLAY_META: dict[str, tuple[str, str]] = {
+    "k562": (
+        "K562 Essential CRISPRi (Replogle et al., 2022)",
+        "Replogle et al., Cell 2022 (K562 essential-scale bulk)",
+    ),
+    "rpe1": (
+        "RPE1 Essential CRISPRi (Replogle et al., 2022)",
+        "Replogle et al., Cell 2022 (RPE1 essential-scale bulk)",
+    ),
+    "hepg2": (
+        "HepG2 Essential CRISPRi (Nadig & O'Conner et al., 2024)",
+        "Nadig et al., 2024 (HepG2 CRISPRi log1p-control-Z bulk)",
+    ),
+}
 
 
 def _utc_now_iso() -> str:
@@ -136,12 +158,13 @@ class BtwinService:
     def __init__(self) -> None:
         self.device = get_compute_device(prefer_cuda=True)
         self.priors: FrozenGenePriors = build_or_load_frozen_priors()
+        self.go_pathway_sets: dict[str, set[str]] = load_go_pathway_gene_sets()
         self.datasets: dict[str, LoadedDatasetContext] = {}
         self.active_dataset_id: str = "k562"
         self.experiments: dict[str, ActiveExperimentSession] = {}
         self.latest_experiment_by_dataset: dict[str, str] = {}
 
-        self._load_k562_if_present()
+        self._load_registered_datasets()
 
     def _load_ensemble_checkpoint(
         self,
@@ -163,6 +186,10 @@ class BtwinService:
             )
             ens.train_mean_ = np.asarray(ckpt["train_mean"], dtype=np.float32)
             ens.train_priors_norm_ = np.asarray(ckpt["train_priors_norm"], dtype=np.float32)
+            w_ridge = ckpt.get("W_ridge")
+            b_ridge = ckpt.get("b_ridge")
+            ens.w_ridge_ = np.asarray(w_ridge, dtype=np.float32) if w_ridge is not None else None
+            ens.b_ridge_ = np.asarray(b_ridge, dtype=np.float32) if b_ridge is not None else None
             ens.models = []
             for sd in ckpt["state_dicts"]:
                 model = ResidualPerturbationMLP(
@@ -192,8 +219,16 @@ class BtwinService:
         ens.save_checkpoint(ckpt_path)
         return ens
 
-    def _load_k562_if_present(self) -> None:
-        split_dir = DATA_SPLITS_DIR / "k562"
+    def _load_registered_datasets(self) -> None:
+        for dataset_id in ("k562", "rpe1", "hepg2"):
+            self._load_dataset_if_present(dataset_id)
+        if "k562" in self.datasets:
+            self.active_dataset_id = "k562"
+        elif self.datasets:
+            self.active_dataset_id = next(iter(self.datasets))
+
+    def _load_dataset_if_present(self, dataset_id: str) -> None:
+        split_dir = DATA_SPLITS_DIR / dataset_id
         train_path = split_dir / "train_dev_80.h5ad"
         blind_path = split_dir / "blind_holdout_20.h5ad"
         manifest_path = split_dir / "split_manifest.json"
@@ -214,26 +249,30 @@ class BtwinService:
         x_train, _ = _build_prior_matrix(train_genes, self.priors)
         x_blind, _ = _build_prior_matrix(blind_genes, self.priors)
 
-        ckpt_path = CHECKPOINTS_DIR / "k562" / "residual_mlp_ensemble_80.pt"
+        ckpt_path = CHECKPOINTS_DIR / dataset_id / "residual_mlp_ensemble_80.pt"
         ensemble = self._load_ensemble_checkpoint(ckpt_path, x_train, y_train)
 
         eval_summary: dict[str, Any] = {}
-        eval_json = ARTIFACTS_DIR / "k562_training_eval.json"
+        eval_json = ARTIFACTS_DIR / f"{dataset_id}_training_eval.json"
         if eval_json.exists():
             eval_summary = json.loads(eval_json.read_text(encoding="utf-8"))
 
-        spec = DATASETS["k562"]
+        spec = DATASETS[dataset_id]
         raw_path = DATA_RAW_DIR / spec.filename
         file_bytes = raw_path.stat().st_size if raw_path.exists() else spec.expected_bytes
+        display_name, citation = DATASET_DISPLAY_META.get(
+            dataset_id,
+            (f"{spec.cell_line} Perturbation Dataset", f"Local .h5ad ({spec.cell_line})"),
+        )
 
         ctx = LoadedDatasetContext(
-            dataset_id="k562",
-            name="K562 Essential CRISPRi (Replogle et al., 2022)",
-            cell_line="K562",
+            dataset_id=dataset_id,
+            name=display_name,
+            cell_line=spec.cell_line,
             filename=spec.filename,
             file_size_bytes=file_bytes,
             file_size_label=f"{file_bytes / (1024 * 1024):.2f} MB",
-            citation="Replogle et al., Cell 2022 (K562 essential-scale bulk)",
+            citation=citation,
             sha256=manifest.get("raw_sha256"),
             created_at=_utc_now_iso(),
             train_genes=train_genes,
@@ -254,8 +293,7 @@ class BtwinService:
         )
         # Precompute blind holdout prediction cache for fast /uncertainty & /genes queries
         self._populate_blind_cache(ctx)
-        self.datasets["k562"] = ctx
-        self.active_dataset_id = "k562"
+        self.datasets[dataset_id] = ctx
 
     def _populate_blind_cache(self, ctx: LoadedDatasetContext) -> None:
         pred = ctx.ensemble.predict(ctx.x_blind)
@@ -327,6 +365,11 @@ class BtwinService:
 
     def list_datasets(self) -> list[DatasetSummary]:
         return [self._to_dataset_summary(ctx) for ctx in self.datasets.values()]
+
+    def activate_dataset(self, dataset_id: str) -> DatasetDetail:
+        self._require_dataset(dataset_id)
+        self.active_dataset_id = dataset_id
+        return self.get_dataset_detail(dataset_id)
 
     def get_dataset_detail(self, dataset_id: str) -> DatasetDetail:
         ctx = self._require_dataset(dataset_id)
@@ -446,6 +489,7 @@ class BtwinService:
         offset: int = 0,
     ) -> GeneDirectoryResponse:
         ctx = self._require_dataset(dataset_id)
+        hvg_index_map = {sym: idx for idx, sym in enumerate(ctx.hvg_names)}
         hvg_set = set(ctx.hvg_names)
         train_set = set(ctx.train_genes)
         blind_set = set(ctx.blind_genes)
@@ -474,7 +518,8 @@ class BtwinService:
 
             if split and g_split != split:
                 continue
-            is_hvg = sym in hvg_set
+            h_idx = hvg_index_map.get(sym)
+            is_hvg = h_idx is not None
             if hvg_only and not is_hvg:
                 continue
 
@@ -488,16 +533,18 @@ class BtwinService:
             if in_priors and not prior_sources:
                 prior_sources.append("STRING/GO")
 
-            ctrl_expr = None
-            if is_hvg:
-                h_idx = ctx.hvg_names.index(sym)
-                ctrl_expr = round(float(ctx.ctrl_mean[h_idx]), 4)
+            ctrl_expr = round(float(ctx.ctrl_mean[h_idx]), 4) if h_idx is not None else None
+            ensembl_id = (
+                ctx.hvg_ensembl_ids[h_idx]
+                if h_idx is not None and h_idx < len(ctx.hvg_ensembl_ids)
+                else None
+            )
 
             entries.append(
                 GeneEntry(
                     geneId=sym,
                     symbol=sym,
-                    ensemblId=None,
+                    ensemblId=ensembl_id,
                     split=g_split,  # type: ignore[arg-type]
                     isHvg=is_hvg,
                     isPerturbable=(sym in train_set or sym in blind_set),
@@ -538,6 +585,16 @@ class BtwinService:
         else:
             split_label = "unseen"
 
+        observed_available = False
+        observed_vec: np.ndarray | None = None
+        if split_label in ("train", "dev"):
+            try:
+                tr_idx = ctx.train_genes.index(target)
+                observed_vec = ctx.y_train[tr_idx]
+                observed_available = True
+            except ValueError:
+                observed_available = False
+
         x_query, _ = _build_prior_matrix([target], self.priors)
         pred = ctx.ensemble.predict(x_query)
 
@@ -549,13 +606,15 @@ class BtwinService:
         fdr_vec = _bh_fdr(p_vals)
 
         top_k = min(req.topKDegs, len(ctx.hvg_names))
-        order = np.argsort(np.abs(delta_vec))[::-1][:top_k]
+        abs_order = np.argsort(np.abs(delta_vec))[::-1]
+        order = abs_order[:top_k]
 
         top_degs = [
             PredictedGeneShift(
                 geneSymbol=ctx.hvg_names[i],
                 ensemblId=ctx.hvg_ensembl_ids[i] if i < len(ctx.hvg_ensembl_ids) else None,
                 deltaY=round(float(delta_vec[i]), 5),
+                observedDeltaY=round(float(observed_vec[i]), 5) if observed_vec is not None else None,
                 epistemicSigma=round(float(sigma_vec[i]), 5),
                 zScore=round(float(z_vec[i]), 3),
                 fdr=round(float(fdr_vec[i]), 6),
@@ -585,6 +644,27 @@ class BtwinService:
                     )
                 )
 
+            # Downstream GO pathway enrichment over top shifted DEGs
+            sig_indices = [int(i) for i in abs_order if fdr_vec[i] <= 0.05][:80]
+            if len(sig_indices) < 20:
+                sig_indices = [int(i) for i in abs_order[:50]]
+            enrich_query = [ctx.hvg_names[i] for i in sig_indices]
+            enriched = enrich_go_pathways(
+                query_genes=enrich_query,
+                background_genes=set(ctx.hvg_names),
+                go_gene_sets=self.go_pathway_sets,
+                top_n=5,
+            )
+            for row in enriched:
+                prior_context.append(
+                    BiologicalPriorContext(
+                        source="GO Pathway Enrichment",
+                        identifier=str(row["go_id"]),
+                        label=f"{row['term']} ({row['overlap_count']}/{row['pathway_bg_size']} DEGs, p={float(row['pvalue']):.2e})",
+                        score=float(row["score"]),
+                    )
+                )
+
         # Sample 120 values evenly sorted for lightweight distribution plotting
         dist_sample = [round(float(v), 5) for v in np.sort(delta_vec)[:: max(1, len(delta_vec) // 120)]]
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -594,6 +674,7 @@ class BtwinService:
             targetGene=target,
             split=split_label,  # type: ignore[arg-type]
             hvgCount=len(ctx.hvg_names),
+            observedAvailable=observed_available,
             predictedDeltaYNorm=round(float(np.linalg.norm(delta_vec)), 4),
             meanEpistemicSigma=round(float(sigma_vec.mean()), 5),
             maxEpistemicSigma=round(float(sigma_vec.max()), 5),
@@ -601,7 +682,7 @@ class BtwinService:
             deltaYDistribution=dist_sample,
             priorContext=prior_context,
             latencyMs=latency_ms,
-            modelVersion="ResidualMLP-Ensemble-v1.0 (RTX3050)",
+            modelVersion=f"Ridge+ResidualMLP-{len(ctx.ensemble.models)}xEnsemble-v3.0 (RTX3050)",
             seed=req.seed,
             provenance="predicted",
         )
@@ -620,10 +701,11 @@ class BtwinService:
             pool_genes=pool_genes,
             pool_priors=ctx.x_train[session.pool_idx],
             observed_priors=ctx.x_train[session.obs_idx],
-            epistemic_scores=pool_pred.epistemic_score,
+            epistemic_scores=pool_pred.ensemble_disagreement,
             predicted_deltas=pool_pred.mean_delta,
             batch_size=session.batch_size,
-            uncertainty_weight=0.70,
+            uncertainty_weight=0.65,
+            pool_embeddings=pool_pred.penultimate_features,
         )
 
         session.state = "Revealing"
@@ -636,7 +718,7 @@ class BtwinService:
         train_stats = session.model.fit(
             ctx.x_train[session.obs_idx],
             ctx.y_train[session.obs_idx],
-            epochs_override=45,
+            epochs_override=20,
             warm_start=False,
         )
 
@@ -650,7 +732,7 @@ class BtwinService:
             ctx.ctrl_std,
             ctx.hvg_names,
             epistemic_scores=blind_pred.epistemic_score,
-            include_de=(round_num in (1, session.rounds_total)),
+            include_de=(round_num == session.rounds_total),
         )
         session.pds_history.append(float(ev["pds"]))
         alc_so_far = compute_alc_auc(session.pds_history)
@@ -725,16 +807,22 @@ class BtwinService:
         model = ResidualMLPEnsemble(
             input_dim=ctx.x_train.shape[1],
             output_dim=ctx.y_train.shape[1],
-            ensemble_size=ENSEMBLE_SIZE,
+            ensemble_size=AL_ENSEMBLE_SIZE,
             hidden_dim=256,
             num_blocks=2,
             dropout=0.25,
-            lr=1.2e-3,
+            lr=1.0e-3,
             weight_decay=4e-2,
-            epochs=45,
-            batch_size=32,
+            epochs=20,
+            batch_size=128,
             base_seed=seed,
             device=self.device,
+            raw_cos_weight=0.25,
+            centered_cos_weight=0.25,
+            nce_weight=0.08,
+            res_reg_weight=1.0,
+            deg_pearson_weight=0.15,
+            init_res_scale=1.0,
         )
         model.fit(ctx.x_train[init_idx], ctx.y_train[init_idx])
 
@@ -796,9 +884,12 @@ class BtwinService:
         ctx = self._require_dataset(dataset_id)
         eid = experiment_id or self.latest_experiment_by_dataset.get(dataset_id)
         if eid and eid in self.experiments:
-            return self._to_experiment_status(self.experiments[eid])
+            session = self.experiments[eid]
+            if session.dataset_id != dataset_id:
+                raise ValueError(f"Experiment '{eid}' belongs to '{session.dataset_id}', not '{dataset_id}'.")
+            return self._to_experiment_status(session)
 
-        # Idle baseline session metadata from saved K562 run if no active run started yet
+        # Idle baseline session metadata from saved run if no active run started yet
         return ExperimentStatusResponse(
             experimentId=f"session-{ctx.dataset_id}-ready",
             datasetId=ctx.dataset_id,
@@ -824,6 +915,8 @@ class BtwinService:
         eid = experiment_id or self.latest_experiment_by_dataset.get(dataset_id)
         if eid and eid in self.experiments:
             s = self.experiments[eid]
+            if s.dataset_id != dataset_id:
+                raise ValueError(f"Experiment '{eid}' belongs to '{s.dataset_id}', not '{dataset_id}'.")
             return ExperimentHistoryResponse(
                 experimentId=s.experiment_id,
                 datasetId=s.dataset_id,
@@ -834,7 +927,7 @@ class BtwinService:
                 provenance="observed",
             )
 
-        # Serve verified 10-round active-learning history from artifacts/k562_training_eval.json
+        # Serve verified 10-round active-learning history from artifacts/<dataset>_training_eval.json
         saved_rounds = ctx.eval_summary.get("stage2_active_learning", {}).get("rounds", [])
         rand_mean_curve = ctx.eval_summary.get("stage2_active_learning", {}).get("random_mean_pds_curve", [])
         rand_std_curve = ctx.eval_summary.get("stage2_active_learning", {}).get("random_std_pds_curve", [])
@@ -919,7 +1012,7 @@ class BtwinService:
                 beatsRandomAcquisition=(
                     bool(btwin_alc > rand_alc) if btwin_alc is not None and rand_alc is not None else None
                 ),
-                notes="5-member Residual MLP ensemble trained on 80% split with STRING+GO frozen priors.",
+                notes=f"{ENSEMBLE_SIZE}-member Ridge + Residual MLP ensemble trained on 80% split with STRING v12 (full+physical, 1/2-hop) + GO priors.",
                 provenance="observed",
             ),
             BaselineComparisonRow(
@@ -1046,7 +1139,7 @@ class BtwinService:
 
         return UncertaintyResponse(
             datasetId=dataset_id,
-            estimator="5-Member Residual MLP Deep Ensemble (multi-quantile std)",
+            estimator=f"{len(ctx.ensemble.models)}-Member Ridge + Residual MLP Deep Ensemble (epistemic + heteroscedastic)",
             spearmanRho=round(rho, 6),
             pValue=round(pval, 8),
             ece=None,
@@ -1071,7 +1164,11 @@ class BtwinService:
             f"{b.alcAuc if b.alcAuc is not None else '—'} |"
             for b in metrics.baselines
         )
-        repro_cmd = "PYTHONPATH=. backend/.venv/bin/python -m backend.ml.train_k562"
+        repro_cmd = (
+            f"PYTHONPATH=. backend/.venv/bin/python -m backend.ml.train_dataset --dataset {dataset_id}"
+            if dataset_id in DATASETS
+            else "PYTHONPATH=. backend/.venv/bin/python -m backend.ml.train_dataset --dataset k562"
+        )
 
         md = f"""# EVAL_REPORT.md — Btwin (MED-01)
 

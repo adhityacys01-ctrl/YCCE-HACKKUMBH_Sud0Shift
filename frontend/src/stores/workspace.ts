@@ -3,7 +3,6 @@ import type {
   ExperimentExecutionState as Phase,
   ExperimentStatusResponse,
 } from "@/types/scientific";
-import { sampleRound, sampleRuns } from "@/mocks/workspace";
 
 export type Tab = "Planner" | "Run History" | "Settings";
 export type Options = {
@@ -44,7 +43,7 @@ interface Workspace {
     fields: Partial<Omit<Workspace, "change" | "tick" | "reset" | "start">>,
   ) => void;
   tick: () => void;
-  reset: (demo: boolean, datasetId: string, preview?: boolean) => void;
+  reset: (datasetId: string) => void;
   start: (continuous: boolean) => void;
 }
 const transitions: Partial<Record<Phase, Phase>> = {
@@ -67,7 +66,7 @@ export const useWorkspace = create<Workspace>((set, get) => ({
   serial: 249,
   error: "",
   change: set,
-  reset: (demo, datasetId, preview = false) => {
+  reset: (datasetId) => {
     const { archive, serial, round, phase, options, live } = get();
     const previous: Run = {
       id: live?.experimentId ?? "EXP-" + String(serial).padStart(4, "0"),
@@ -79,26 +78,20 @@ export const useWorkspace = create<Workspace>((set, get) => ({
       round,
       phase: running(phase) || phase === "Idle" ? "Cancelled" : phase,
     };
-    const history = preview
-      ? sampleRuns.map((r) => ({
-          ...r,
-          round: 10,
-          phase: "Completed" as const,
-          weight: 0.7,
-        }))
-      : options.log && (round || phase !== "Idle")
+    const history =
+      options.log && (round || phase !== "Idle")
         ? [previous, ...archive]
         : archive;
     set({
       archive: history,
-      serial: preview ? 249 : serial + 1,
-      round: preview ? sampleRound : 0,
+      serial: serial + 1,
+      round: 0,
       phase: "Idle",
       continuous: false,
       live: undefined,
       error: "",
-      target: demo ? "RPL5" : "",
-      prediction: demo ? "RPL5" : "",
+      target: "",
+      prediction: "",
     });
   },
   start: (continuous) => {

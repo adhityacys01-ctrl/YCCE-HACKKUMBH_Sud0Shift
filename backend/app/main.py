@@ -98,6 +98,14 @@ def get_dataset_detail(dataset_id: str) -> DatasetDetail:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.post("/datasets/{dataset_id}/activate", response_model=DatasetDetail)
+def activate_dataset(dataset_id: str) -> DatasetDetail:
+    try:
+        return get_service().activate_dataset(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/genes", response_model=GeneDirectoryResponse)
 def get_genes(
     datasetId: str = Query(...),
@@ -166,6 +174,8 @@ def experiment_status(
         return get_service().get_experiment_status(dataset_id=datasetId, experiment_id=experimentId)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/experiments/history", response_model=ExperimentHistoryResponse)
@@ -177,6 +187,8 @@ def experiment_history(
         return get_service().get_experiment_history(dataset_id=datasetId, experiment_id=experimentId)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/metrics", response_model=MetricsResponse)

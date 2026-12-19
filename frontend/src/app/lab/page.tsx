@@ -3,7 +3,6 @@ import { useState } from "react";
 import {
   Play,
   Plus,
-  Square,
   History,
   Settings,
   CalendarRange,
@@ -14,6 +13,8 @@ import {
   Metric,
   Panel,
   CandidateTable,
+  CellLine,
+  Seed,
   Problem,
   fmt,
   Empty,
@@ -29,7 +30,6 @@ const tabs = [
 ] as const;
 export default function Lab() {
   const {
-    demo,
     rounds,
     metrics,
     uncertainty,
@@ -46,6 +46,7 @@ export default function Lab() {
     start,
     reset,
     change,
+    live,
     error: runError,
     options,
     continuous,
@@ -55,7 +56,7 @@ export default function Lab() {
   const current = rounds.find((r) => r.round === inspect);
   const done = ["Failed", "Cancelled", "Completed"].includes(phase);
   function newRun() {
-    reset(demo, datasetId);
+    reset(datasetId);
     change({ tab: "Planner" });
     setInspect(null);
   }
@@ -76,6 +77,8 @@ export default function Lab() {
   return (
     <div className="stack">
       <Header title={titles[tab][0]} description={titles[tab][1]}>
+        <CellLine />
+        <Seed />
         {tab !== "Settings" && (
           <button className="secondary" disabled={busy} onClick={newRun}>
             <Plus size={16} />
@@ -114,25 +117,13 @@ export default function Lab() {
             />
             <div className="run-actions">
               {busy ? (
-                demo ? (
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      change({ phase: "Cancelled", continuous: false })
-                    }
-                  >
-                    <Square size={14} />
-                    Cancel run
-                  </button>
-                ) : (
-                  <button
-                    className="secondary"
-                    disabled={!continuous}
-                    onClick={() => change({ continuous: false })}
-                  >
-                    Stop after round
-                  </button>
-                )
+                <button
+                  className="secondary"
+                  disabled={!continuous}
+                  onClick={() => change({ continuous: false })}
+                >
+                  {continuous ? "Pause after round" : "Running round…"}
+                </button>
               ) : done ? (
                 <button className="primary" onClick={newRun}>
                   Reset to idle
@@ -141,7 +132,7 @@ export default function Lab() {
                 <>
                   <button
                     className="primary"
-                    disabled={!demo && !enabled}
+                    disabled={!enabled}
                     onClick={() => {
                       setInspect(null);
                       start(false);
@@ -152,7 +143,7 @@ export default function Lab() {
                   </button>
                   <button
                     className="text-link"
-                    disabled={!demo && !enabled}
+                    disabled={!enabled}
                     onClick={() => {
                       setInspect(null);
                       start(true);
@@ -167,9 +158,10 @@ export default function Lab() {
           <div className="statusline" aria-live="polite">
             <b>{phase}</b> · {datasetId.toUpperCase()} · Seed {options.seed} ·{" "}
             {round * 20} of 200 genes acquired{" "}
+            {!live && rounds.length > 0 && "· Showing saved baseline benchmark"}
             {busy && " · Round " + Math.min(10, round + 1)}{" "}
             {runError && <span role="alert">{runError}</span>}
-            {!demo && !enabled && (
+            {!enabled && (
               <Link className="text-link" href="/datasets">
                 Connect a ready dataset
               </Link>
@@ -182,9 +174,7 @@ export default function Lab() {
                   ? "Round " + current.round + " selections"
                   : round === 10
                     ? "Experiment complete"
-                    : demo
-                      ? "Next 20 genes (ranked)"
-                      : "Latest batch"
+                    : "Latest batch"
               }
               action={
                 current && (
@@ -199,10 +189,7 @@ export default function Lab() {
             >
               {round === 10 && !current ? (
                 <Empty>
-                  <Link
-                    className="text-link"
-                    href={demo ? "/evaluation?demo=1" : "/evaluation"}
-                  >
+                  <Link className="text-link" href="/evaluation">
                     View benchmarks and export report ↗
                   </Link>
                 </Empty>
@@ -211,34 +198,16 @@ export default function Lab() {
               )}
             </Panel>
             <Panel title="Selection rationale">
-              {demo ? (
-                <ul className="reasons">
-                  <li>Prioritize genes with high information gain.</li>
-                  <li>Account for predictive uncertainty.</li>
-                  <li>
-                    Review pathway and network coverage
-                    {options.priors.length
-                      ? " (" + options.priors.join(", ") + ")"
-                      : ""}
-                    .
+              <ul className="reasons compact-list">
+                {(current?.selectedGenes ?? next).map((c, idx) => (
+                  <li key={`${c.geneSymbol}-${idx}`}>
+                    <span className="gene">{c.geneSymbol}</span> · {c.priorSummary}
                   </li>
-                  <li>
-                    Balance exploration and exploitation for round{" "}
-                    {current?.round ?? Math.min(10, round + 1)}.
-                  </li>
-                </ul>
-              ) : (
-                <ul className="reasons">
-                  {(current?.selectedGenes ?? next).map((c) => (
-                    <li key={c.geneSymbol}>
-                      {c.geneSymbol} · {c.priorSummary}
-                    </li>
-                  ))}
-                  {!next.length && !current && (
-                    <li>Selection reasons appear with the first batch.</li>
-                  )}
-                </ul>
-              )}
+                ))}
+                {!next.length && !current && (
+                  <li>Selection reasons appear with the first batch.</li>
+                )}
+              </ul>
             </Panel>
           </div>
           <div className="twocol">
@@ -251,7 +220,7 @@ export default function Lab() {
                 </span>
               }
             >
-              <LearningCurve rounds={rounds} demo={demo} />
+              <LearningCurve rounds={rounds} />
             </Panel>
             <Panel title="Uncertainty calibration">
               <Calibration value={uncertainty} />

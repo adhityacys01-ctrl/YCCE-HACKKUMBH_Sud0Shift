@@ -7,7 +7,6 @@ import type {
   PredictedGeneShift,
   UncertaintyResponse,
 } from "@/types/scientific";
-import { sampleCurves } from "@/mocks/workspace";
 import { fmt, Empty } from "@/components/shared/ScienceUI";
 const Plot = dynamic(() => import("./PlotlyChart").then((m) => m.PlotlyChart), {
   ssr: false,
@@ -22,13 +21,7 @@ const axis = (text: string) => ({
   zeroline: false,
 });
 const blue = "#075cff";
-export function LearningCurve({
-  rounds,
-  demo,
-}: {
-  rounds: ExperimentRound[];
-  demo: boolean;
-}) {
+export function LearningCurve({ rounds }: { rounds: ExperimentRound[] }) {
   const { data, layout } = useMemo(() => {
     const x = rounds.map((r) => r.round);
     const series = (
@@ -44,42 +37,37 @@ export function LearningCurve({
       name,
       line: { color, width: 2, dash },
       marker: { size: 7 },
-      hovertemplate:
-        "Round %{x}<br>" +
-        (demo ? "MAE" : "PDS") +
-        " %{y:.3f}<extra>" +
-        name +
-        "</extra>",
+      hovertemplate: "Round %{x}<br>PDS %{y:.3f}<extra>" + name + "</extra>",
     });
     const data = [
       series(
         "Btwin",
-        rounds.map((r) => (demo ? r.mae : r.pds)),
+        rounds.map((r) => r.pds),
         blue,
         "solid",
       ),
     ];
-    if (demo) data.push(series("Ridge", sampleCurves.ridge, "#8092b0", "dash"));
-    data.push(
-      series(
-        "Random",
-        demo ? sampleCurves.random : rounds.map((r) => r.randomBaselineMeanPds),
-        "#9ca3af",
-        "dot",
-      ),
-    );
+    if (rounds.some((r) => r.randomBaselineMeanPds != null)) {
+      data.push(
+        series(
+          "Random",
+          rounds.map((r) => r.randomBaselineMeanPds),
+          "#9ca3af",
+          "dot",
+        ),
+      );
+    }
     const layout: Partial<Layout> = {
       xaxis: { ...axis("Round"), range: [0.85, 10.25], dtick: 1, tick0: 1 },
       yaxis: {
-        ...axis(demo ? "MAE" : "PDS"),
+        ...axis("PDS"),
         tickformat: ".2f",
-        dtick: demo ? 0.1 : undefined,
-        range: demo ? [0.18, 0.8] : undefined,
       },
       legend: {
-        x: 0.995,
-        y: 0.995,
+        x: 0.99,
+        y: 0.02,
         xanchor: "right",
+        yanchor: "bottom",
         bgcolor: "rgba(255,255,255,.9)",
         bordercolor: "#dce3ef",
         borderwidth: 1,
@@ -87,7 +75,7 @@ export function LearningCurve({
       },
     };
     return { data, layout };
-  }, [rounds, demo]);
+  }, [rounds]);
   return rounds.length ? (
     <Plot
       data={data}
@@ -199,8 +187,26 @@ export function Calibration({ value }: { value?: UncertaintyResponse }) {
         <strong>{fmt(value.spearmanRho)}</strong>
         <span>Genes</span>
         <b>{value.points.length}</b>
-        <span>ECE</span>
-        <b>{fmt(value.ece, 3)}</b>
+        {value.ece != null ? (
+          <>
+            <span>ECE</span>
+            <b>{fmt(value.ece, 3)}</b>
+          </>
+        ) : value.pValue != null ? (
+          <>
+            <span>p-value</span>
+            <b>
+              {value.pValue < 0.001
+                ? value.pValue.toExponential(1)
+                : fmt(value.pValue, 4)}
+            </b>
+          </>
+        ) : (
+          <>
+            <span>ECE</span>
+            <b>—</b>
+          </>
+        )}
       </div>
     </div>
   ) : (
@@ -228,5 +234,56 @@ export function Distribution({ values }: { values: number[] }) {
   );
   return (
     <Plot {...chart} ariaLabel="Distribution of predicted expression shifts" />
+  );
+}
+export function ShiftHeatmap({
+  genes,
+  height = 200,
+}: {
+  genes: PredictedGeneShift[];
+  height?: number;
+}) {
+  const chart = useMemo(() => {
+    const rows = genes.slice(0, 20);
+    const maxAbs = Math.max(
+      0.1,
+      ...rows.map((g) => Math.abs(g.deltaY)),
+    );
+    const data: Data[] = [
+      {
+        type: "heatmap",
+        z: [rows.map((g) => g.deltaY)],
+        x: rows.map((g) => g.geneSymbol),
+        y: ["Pred. log₂FC"],
+        zmin: -maxAbs,
+        zmax: maxAbs,
+        colorscale: [
+          [0, "#64748b"],
+          [0.5, "#f8fafc"],
+          [1, "#075cff"],
+        ],
+        hovertemplate: "%{x}<br>Δy %{z:.3f}<extra></extra>",
+      },
+    ];
+    const layout: Partial<Layout> = {
+      margin: { l: 96, r: 18, t: 10, b: 64 },
+      xaxis: { ...axis("Top perturbed HVGs"), tickangle: -35 },
+      yaxis: {
+        ...axis(""),
+        showgrid: false,
+        showline: false,
+        automargin: true,
+      },
+    };
+    return { data, layout };
+  }, [genes]);
+  return genes.length ? (
+    <Plot
+      {...chart}
+      height={height}
+      ariaLabel="Heatmap of predicted expression shifts"
+    />
+  ) : (
+    <Empty>Select a target and run a prediction.</Empty>
   );
 }

@@ -4,70 +4,45 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDatasets } from "./useBtwinHealth";
 import * as api from "@/lib/api/endpoints";
 import { running, useWorkspace } from "@/stores/workspace";
-import {
-  candidates,
-  demoCalibration,
-  demoMetrics,
-  demoPrediction,
-  demoRounds,
-} from "@/mocks/workspace";
 import type { ExperimentStatusResponse } from "@/types/scientific";
 
 export function useScience() {
-  const {
-    isDemoMock: demo,
-    activeDatasetId: datasetId,
-    activeDataset,
-  } = useDatasets();
-  const { round, options, live, phase } = useWorkspace();
-  const enabled = !demo && activeDataset?.status === "ready";
-  const params = { datasetId, experimentId: live?.experimentId };
+  const { activeDatasetId: datasetId, activeDataset } = useDatasets();
+  const { round, live, phase } = useWorkspace();
+  const enabled = activeDataset?.status === "ready";
+  const params = useMemo(
+    () => ({ datasetId, experimentId: live?.experimentId }),
+    [datasetId, live?.experimentId],
+  );
+  const expKey = live?.experimentId ?? "baseline";
   const history = useQuery({
-    queryKey: ["science", "rounds", params, round],
+    queryKey: ["science", "rounds", datasetId, expKey, round],
     queryFn: ({ signal }) => api.getExperimentHistory(params, { signal }),
     enabled,
   });
   const scores = useQuery({
-    queryKey: ["science", "metrics", params, round],
+    queryKey: ["science", "metrics", datasetId, expKey, round],
     queryFn: ({ signal }) => api.getMetrics(params, { signal }),
     enabled,
   });
   const calibration = useQuery({
-    queryKey: ["science", "uncertainty", params, round],
+    queryKey: ["science", "uncertainty", datasetId, expKey, round],
     queryFn: ({ signal }) => api.getUncertainty(params, { signal }),
     enabled,
   });
   const rounds = useMemo(
-    () =>
-      demo
-        ? demoRounds(round, options.seed, datasetId, options.weight)
-        : (history.data?.rounds ?? []),
-    [demo, round, options, datasetId, history.data],
+    () => history.data?.rounds ?? [],
+    [history.data],
   );
   const last = rounds.at(-1);
-  const metrics = useMemo(
-    () => (demo ? demoMetrics(datasetId, rounds) : scores.data),
-    [demo, datasetId, rounds, scores.data],
-  );
-  const uncertainty = useMemo(
-    () =>
-      demo
-        ? last
-          ? demoCalibration(datasetId, last)
-          : undefined
-        : calibration.data,
-    [demo, datasetId, last, calibration.data],
-  );
+  const metrics = scores.data;
+  const uncertainty = calibration.data;
   const next = useMemo(
-    () =>
-      demo
-        ? candidates(round + 1, options.seed, datasetId, options.weight)
-        : (live?.latestRound?.selectedGenes ?? last?.selectedGenes ?? []),
-    [demo, round, options, datasetId, live, last],
+    () => live?.latestRound?.selectedGenes ?? last?.selectedGenes ?? [],
+    [live, last],
   );
   const queries = [history, scores, calibration];
   return {
-    demo,
     rounds,
     metrics,
     uncertainty,
@@ -83,15 +58,11 @@ export function useScience() {
   };
 }
 export function usePrediction(target: string) {
-  const {
-    activeDatasetId: datasetId,
-    isDemoMock: demo,
-    activeDataset,
-  } = useDatasets();
+  const { activeDatasetId: datasetId, activeDataset } = useDatasets();
   const { options } = useWorkspace();
-  const query = useQuery({
+  return useQuery({
     queryKey: ["science", "prediction", datasetId, target, options.seed],
-    enabled: !demo && !!target && activeDataset?.status === "ready",
+    enabled: !!target && activeDataset?.status === "ready",
     retry: false,
     queryFn: ({ signal }) =>
       api.runPrediction(
@@ -105,20 +76,11 @@ export function usePrediction(target: string) {
         { signal },
       ),
   });
-  const data = useMemo(
-    () =>
-      demo && target
-        ? demoPrediction(target, datasetId, options.seed)
-        : query.data,
-    [demo, target, datasetId, options.seed, query.data],
-  );
-  return { ...query, data };
 }
 
 export function useExperimentController() {
-  const { isDemoMock: demo, activeDatasetId: datasetId } = useDatasets();
-  const { phase, round, live, continuous, options, change, tick } =
-    useWorkspace();
+  const { activeDatasetId: datasetId } = useDatasets();
+  const { phase, round, live, continuous, options, change } = useWorkspace();
   const client = useQueryClient();
   const accept = (result: ExperimentStatusResponse) => {
     if (
@@ -132,8 +94,7 @@ export function useExperimentController() {
       (result.state === "Completed" && result.budgetUsed !== 200) ||
       (live && result.experimentId !== live.experimentId) ||
       result.currentRound > 10 ||
-      result.seed !== options.seed ||
-      result.provenance === "illustrative_mock"
+      result.seed !== options.seed
     )
       throw new Error(
         "Experiment response does not match the requested dataset, seed or budget.",
@@ -154,20 +115,26 @@ export function useExperimentController() {
   const command = useMutation({
     mutationFn: async (id?: string) =>
       id
-        ? api.runNextRound({ datasetId, experimentId: id })
-        : api.startExperiment({
-            datasetId,
-            seed: options.seed,
-            roundsTotal: 10,
-            batchSize: 20,
-            randomSeedsCount: 5,
-          }),
+        ? api.runNextRound(
+            { datasetId, experimentId: id },
+            { timeoutMs: 120_000 },
+          )
+        : api.startExperiment(
+            {
+              datasetId,
+              seed: options.seed,
+              roundsTotal: 10,
+              batchSize: 20,
+              randomSeedsCount: 5,
+            },
+            { timeoutMs: 120_000 },
+          ),
     onSuccess: accept,
     onError: (error) => change({ phase: "Failed", error: error.message }),
   });
   const status = useQuery({
     queryKey: ["status", datasetId, live?.experimentId],
-    enabled: !demo && !!live && running(phase) && !command.isPending,
+    enabled: !!live && running(phase) && !command.isPending,
     retry: false,
     staleTime: 0,
     queryFn: ({ signal }) =>
@@ -178,13 +145,7 @@ export function useExperimentController() {
     refetchInterval: 1000,
   });
   useEffect(() => {
-    if (!running(phase) || !demo) return;
-
-    const timer = setTimeout(tick, continuous ? 310 : 530);
-    return () => clearTimeout(timer);
-  }, [demo, phase, continuous, tick]);
-  useEffect(() => {
-    if (demo || !running(phase) || command.isPending) return;
+    if (!running(phase) || command.isPending) return;
     if (!live || live.state === "Idle") {
       command.mutate(live?.experimentId);
       return;
@@ -207,9 +168,9 @@ export function useExperimentController() {
     }
   });
   useEffect(() => {
-    if (!demo && continuous && phase === "Idle" && live && round < 10) {
+    if (continuous && phase === "Idle" && live && round < 10) {
       const timer = setTimeout(() => change({ phase: "Selecting" }), 500);
       return () => clearTimeout(timer);
     }
-  }, [demo, continuous, phase, live, round, change]);
+  }, [continuous, phase, live, round, change]);
 }

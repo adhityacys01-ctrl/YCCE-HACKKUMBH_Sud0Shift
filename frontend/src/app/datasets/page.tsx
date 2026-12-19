@@ -1,40 +1,70 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Upload } from "lucide-react";
+import { Search, Upload } from "lucide-react";
 import { useDatasets } from "@/hooks/useBtwinHealth";
 import { useWorkspace, running } from "@/stores/workspace";
 import { useAppStore } from "@/stores/appStore";
-import { DEMO_DATASET_DETAILS } from "@/mocks/demoData";
 import {
   Header,
   Panel,
   Problem,
   CellLine,
   Empty,
+  fmt,
 } from "@/components/shared/ScienceUI";
-import { getDatasetById, uploadDataset } from "@/lib/api/endpoints";
+import { getDatasetById, getGenes, uploadDataset } from "@/lib/api/endpoints";
 import { z } from "zod";
+const GENE_PAGE_SIZE = 10;
+type SplitFilter = "" | "train" | "dev" | "blind" | "unassigned";
 export default function Datasets() {
   const {
-    isDemoMock: demo,
     datasets,
     activeDatasetId: id,
     activeDataset,
     refetch,
     isLoading,
   } = useDatasets();
-  const { options, phase } = useWorkspace();
+  const { options, phase, change } = useWorkspace();
   const request = useAppStore((s) => s.requestDatasetSwitch);
   const [file, setFile] = useState<File>();
   const [cell, setCell] = useState("K562");
   const [seed, setSeed] = useState(String(options.seed));
+  const [geneSearch, setGeneSearch] = useState("");
+  const [geneSplit, setGeneSplit] = useState<SplitFilter>("");
+  const [hvgOnly, setHvgOnly] = useState(false);
+  const [genePage, setGenePage] = useState(0);
   const detail = useQuery({
     queryKey: ["science", "dataset", id],
     queryFn: ({ signal }) => getDatasetById(id, { signal }),
-    enabled: !!activeDataset && !demo,
+    enabled: !!activeDataset,
   });
-  const data = demo ? DEMO_DATASET_DETAILS[id] : detail.data;
+  const genes = useQuery({
+    queryKey: [
+      "science",
+      "genes-directory",
+      id,
+      geneSearch.trim(),
+      geneSplit,
+      hvgOnly,
+      genePage,
+    ],
+    queryFn: ({ signal }) =>
+      getGenes(
+        {
+          datasetId: id,
+          search: geneSearch.trim() || undefined,
+          split: geneSplit || undefined,
+          hvgOnly: hvgOnly || undefined,
+          limit: GENE_PAGE_SIZE,
+          offset: genePage * GENE_PAGE_SIZE,
+        },
+        { signal },
+      ),
+    enabled: !!activeDataset && activeDataset.status === "ready",
+  });
+  const data = detail.data;
   const upload = useMutation({
     mutationFn: async () => {
       const input = z
@@ -141,24 +171,22 @@ export default function Datasets() {
             <dl>
               <div>
                 <dt>Split seed</dt>
-                <dd>{demo ? options.seed : data.splits.splitSeed}</dd>
+                <dd>{data.splits.splitSeed}</dd>
               </div>
               <div>
                 <dt>Train / dev / blind</dt>
                 <dd>
-                  {demo
-                    ? "Unavailable in demo"
-                    : [
-                        data.splits.trainCount,
-                        data.splits.devCount,
-                        data.splits.blindCount,
-                      ].join(" / ")}
+                  {[
+                    data.splits.trainCount,
+                    data.splits.devCount,
+                    data.splits.blindCount,
+                  ].join(" / ")}
                 </dd>
               </div>
               <div>
                 <dt>Control cells</dt>
                 <dd>
-                  {demo ? "—" : data.splits.controlCount} · {data.controlLabel}
+                  {data.splits.controlCount} · {data.controlLabel}
                 </dd>
               </div>
               <div>
@@ -185,71 +213,193 @@ export default function Datasets() {
                   <code>{data.sha256 ?? "Unavailable"}</code>
                 </dd>
               </div>
+              {data.notes && (
+                <div>
+                  <dt>Notes</dt>
+                  <dd>{data.notes}</dd>
+                </div>
+              )}
             </dl>
           ) : (
             <Empty>Choose a registered dataset to inspect its splits.</Empty>
           )}
         </Panel>
         <Panel title="Register local dataset">
-          {demo ? (
-            <p>
-              Exit demo to register an .h5ad file with the live service. Demo
-              mode does not upload files.
-            </p>
-          ) : (
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                upload.mutate();
-              }}
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              upload.mutate();
+            }}
+          >
+            <label>
+              Cell line
+              <select value={cell} onChange={(e) => setCell(e.target.value)}>
+                <option>K562</option>
+                <option>RPE1</option>
+                <option>Arc</option>
+              </select>
+            </label>
+            <label>
+              Split seed
+              <input
+                type="number"
+                required
+                min={0}
+                max={2147483647}
+                value={seed}
+                onChange={(e) => setSeed(e.target.value)}
+              />
+            </label>
+            <label>
+              AnnData file
+              <input
+                type="file"
+                required
+                accept=".h5ad"
+                onChange={(e) => {
+                  upload.reset();
+                  setFile(e.target.files?.[0]);
+                }}
+              />
+            </label>
+            <button
+              className="primary"
+              disabled={!file || locked || upload.isPending}
             >
-              <label>
-                Cell line
-                <select value={cell} onChange={(e) => setCell(e.target.value)}>
-                  <option>K562</option>
-                  <option>RPE1</option>
-                  <option>Arc</option>
-                </select>
-              </label>
-              <label>
-                Split seed
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  max={2147483647}
-                  value={seed}
-                  onChange={(e) => setSeed(e.target.value)}
-                />
-              </label>
-              <label>
-                AnnData file
-                <input
-                  type="file"
-                  required
-                  accept=".h5ad"
-                  onChange={(e) => {
-                    upload.reset();
-                    setFile(e.target.files?.[0]);
-                  }}
-                />
-              </label>
-              <button
-                className="primary"
-                disabled={!file || locked || upload.isPending}
-              >
-                <Upload size={16} />
-                {upload.isPending ? "Registering…" : "Upload and register"}
-              </button>
-              {upload.error && <p role="alert">{upload.error.message}</p>}
-              {upload.data && (
-                <p role="status">Registered {upload.data.filename}.</p>
-              )}
-            </form>
-          )}
+              <Upload size={16} />
+              {upload.isPending ? "Registering…" : "Upload and register"}
+            </button>
+            {upload.error && <p role="alert">{upload.error.message}</p>}
+            {upload.data && (
+              <p role="status">Registered {upload.data.filename}.</p>
+            )}
+          </form>
         </Panel>
       </div>
+      <Panel title="Gene directory">
+        <div className="actions filters">
+          <label>
+            <Search size={16} />
+            <input
+              type="search"
+              aria-label="Search gene symbol"
+              placeholder="Filter gene symbol…"
+              value={geneSearch}
+              onChange={(e) => {
+                setGeneSearch(e.target.value.toUpperCase());
+                setGenePage(0);
+              }}
+            />
+          </label>
+          <label>
+            Split
+            <select
+              value={geneSplit}
+              onChange={(e) => {
+                setGeneSplit(e.target.value as SplitFilter);
+                setGenePage(0);
+              }}
+            >
+              <option value="">All</option>
+              <option value="train">train</option>
+              <option value="dev">dev</option>
+              <option value="blind">blind</option>
+              <option value="unassigned">unassigned</option>
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={hvgOnly}
+              onChange={(e) => {
+                setHvgOnly(e.target.checked);
+                setGenePage(0);
+              }}
+            />
+            HVGs only
+          </label>
+        </div>
+        <Problem error={genes.error} retry={genes.refetch} />
+        {genes.isLoading ? (
+          <div className="chart-loading" />
+        ) : genes.data?.genes.length ? (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "Gene",
+                      "Split",
+                      "HVG",
+                      "Perturbable",
+                      "Blind σ",
+                      "Pathway / Priors",
+                    ].map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {genes.data.genes.map((g) => (
+                    <tr key={g.geneId}>
+                      <td>
+                        {g.isPerturbable ? (
+                          <Link
+                            href="/simulator"
+                            className="gene text-link"
+                            onClick={() =>
+                              change({
+                                target: g.symbol,
+                                prediction: g.symbol,
+                              })
+                            }
+                          >
+                            {g.symbol}
+                          </Link>
+                        ) : (
+                          <span className="gene">{g.symbol}</span>
+                        )}
+                      </td>
+                      <td>{g.split}</td>
+                      <td>{g.isHvg ? "Yes" : "No"}</td>
+                      <td>{g.isPerturbable ? "Yes" : "No"}</td>
+                      <td>{fmt(g.uncertaintyScore, 4)}</td>
+                      <td>
+                        {g.pathway ?? (g.priorSources.join(", ") || "—")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="pager">
+              <span>
+                {genes.data.offset + 1}–
+                {genes.data.offset + genes.data.genes.length} of{" "}
+                {genes.data.total.toLocaleString("en-US")}
+              </span>
+              <button
+                className="text-link"
+                disabled={genePage === 0}
+                onClick={() => setGenePage(genePage - 1)}
+              >
+                Previous
+              </button>
+              <button
+                className="text-link"
+                disabled={(genePage + 1) * GENE_PAGE_SIZE >= genes.data.total}
+                onClick={() => setGenePage(genePage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </>
+        ) : (
+          <Empty>No matching genes found in {id.toUpperCase()}.</Empty>
+        )}
+      </Panel>
     </div>
   );
 }

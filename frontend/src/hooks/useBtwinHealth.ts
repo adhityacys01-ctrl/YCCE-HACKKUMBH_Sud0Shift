@@ -3,7 +3,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { getDatasets, getHealth } from "@/lib/api/endpoints";
-import { DEMO_DATASETS, DEMO_HEALTH_RESPONSE } from "@/mocks/demoData";
 import { useAppStore } from "@/stores/appStore";
 import type {
   BackendConnectionState,
@@ -44,34 +43,18 @@ export interface UseBtwinHealthResult {
   health: HealthResponse | null;
   error: Error | null;
   isFetching: boolean;
-  isDemoMock: boolean;
   provenance: ProvenanceKind | null;
   refetch: () => Promise<unknown>;
 }
 
 export function useBtwinHealth(): UseBtwinHealthResult {
-  const dataSourceMode = useAppStore((state) => state.dataSourceMode);
-  const isMockMode = dataSourceMode === "mock";
-
   const query = useQuery<HealthResponse, Error>({
     queryKey: btwinQueryKeys.health(),
     queryFn: ({ signal }) => getHealth({ signal }),
-    enabled: !isMockMode, retry: false,
-    refetchInterval: isMockMode ? false : 30_000,
+    retry: false,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: false,
   });
-
-  if (isMockMode) {
-    return {
-      connectionState: "mock_demo",
-      health: DEMO_HEALTH_RESPONSE,
-      error: null,
-      isFetching: false,
-      isDemoMock: true,
-      provenance: "illustrative_mock",
-      refetch: async () => DEMO_HEALTH_RESPONSE,
-    };
-  }
 
   let connectionState: BackendConnectionState = "checking";
   if (query.isPending || query.isLoading) {
@@ -88,7 +71,6 @@ export function useBtwinHealth(): UseBtwinHealthResult {
     health: query.data ?? null,
     error: query.error ?? null,
     isFetching: query.isFetching,
-    isDemoMock: false,
     provenance: query.data ? query.data.provenance : null,
     refetch: query.refetch,
   };
@@ -102,16 +84,13 @@ export interface UseDatasetsResult {
   isFetching: boolean;
   isError: boolean;
   error: Error | null;
-  isDemoMock: boolean;
   provenance: ProvenanceKind | null;
   refetch: () => Promise<unknown>;
 }
 
 export function useDatasets(): UseDatasetsResult {
   const queryClient = useQueryClient();
-  const dataSourceMode = useAppStore((state) => state.dataSourceMode);
   const activeDatasetId = useAppStore((state) => state.activeDatasetId);
-  const isMockMode = dataSourceMode === "mock";
   const previousDatasetIdRef = useRef<string>(activeDatasetId);
 
   useEffect(() => {
@@ -138,31 +117,9 @@ export function useDatasets(): UseDatasetsResult {
   const query = useQuery<DatasetSummary[], Error>({
     queryKey: btwinQueryKeys.datasets(),
     queryFn: ({ signal }) => getDatasets({ signal }),
-    enabled: !isMockMode, retry: false,
+    retry: false,
     refetchOnWindowFocus: false,
   });
-
-  if (isMockMode) {
-    const mockDatasets = DEMO_DATASETS.map((dataset) => ({
-      ...dataset,
-      isActive: dataset.id === activeDatasetId,
-    }));
-    const activeDataset =
-      mockDatasets.find((dataset) => dataset.id === activeDatasetId) ?? null;
-
-    return {
-      datasets: mockDatasets,
-      activeDataset,
-      activeDatasetId,
-      isLoading: false,
-      isFetching: false,
-      isError: false,
-      error: null,
-      isDemoMock: true,
-      provenance: "illustrative_mock",
-      refetch: async () => mockDatasets,
-    };
-  }
 
   const datasets = query.data ?? [];
   const activeDataset =
@@ -176,7 +133,6 @@ export function useDatasets(): UseDatasetsResult {
     isFetching: query.isFetching,
     isError: query.isError,
     error: query.error ?? null,
-    isDemoMock: false,
     provenance: activeDataset?.provenance ?? datasets[0]?.provenance ?? null,
     refetch: query.refetch,
   };

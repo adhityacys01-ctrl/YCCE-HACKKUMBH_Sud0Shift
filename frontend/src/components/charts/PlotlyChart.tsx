@@ -17,8 +17,9 @@ export function PlotlyChart({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
+    let cancelled = false;
     const useResizeHandler = new ResizeObserver(() => {
-      if (node.clientWidth && node.clientHeight)
+      if (!cancelled && node.clientWidth && node.clientHeight)
         void Promise.resolve(Plotly.Plots.resize(node)).catch(() => undefined);
     });
     void Plotly.react(
@@ -46,10 +47,13 @@ export function PlotlyChart({
       },
     )
       .then(() => {
-        if (ref.current === node) useResizeHandler.observe(node);
+        if (!cancelled && ref.current === node) useResizeHandler.observe(node);
       })
-      .catch(() => setError(true));
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
     return () => {
+      cancelled = true;
       useResizeHandler.disconnect();
       Plotly.purge(node);
     };

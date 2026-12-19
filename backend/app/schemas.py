@@ -105,6 +105,7 @@ class PredictedGeneShift(BaseModel):
     geneSymbol: str
     ensemblId: str | None = None
     deltaY: float
+    observedDeltaY: float | None = None
     epistemicSigma: float
     zScore: float
     fdr: float | None = None
@@ -123,6 +124,7 @@ class PredictionResponse(BaseModel):
     targetGene: str
     split: Literal["train", "dev", "blind", "unseen"]
     hvgCount: int
+    observedAvailable: bool = False
     predictedDeltaYNorm: float
     meanEpistemicSigma: float
     maxEpistemicSigma: float

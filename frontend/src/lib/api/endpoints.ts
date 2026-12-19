@@ -209,13 +209,17 @@ const seedSchema = z.number().int().min(0).max(2147483647);
 const livePayload = (value: unknown): boolean => {
   if (Array.isArray(value)) return value.every(livePayload);
   if (value === null || typeof value !== "object") return true;
-  if ("provenance" in value && value.provenance === "illustrative_mock")
+  if (
+    "provenance" in value &&
+    value.provenance !== "observed" &&
+    value.provenance !== "predicted"
+  )
     return false;
   return Object.values(value).every(livePayload);
 };
 function verifyLive(raw: unknown, scope?: Partial<ExperimentQueryParams>) {
   if (!livePayload(raw))
-    throw new Error("Live service returned demonstration data.");
+    throw new Error("Unexpected non-live provenance in service response.");
   if (scope && raw && typeof raw === "object") {
     if (
       scope.datasetId &&

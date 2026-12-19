@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 import { useDatasets } from "@/hooks/useBtwinHealth";
+import { ApiError } from "@/lib/api/client";
 import { useAppStore } from "@/stores/appStore";
 import { running, useWorkspace } from "@/stores/workspace";
 import type { AcquisitionCandidate } from "@/types/scientific";
@@ -78,14 +79,17 @@ export function Problem({
   error?: Error | null;
   retry: () => void;
 }) {
-  return error ? (
+  if (!error || (error instanceof ApiError && error.code === "ABORTED")) {
+    return null;
+  }
+  return (
     <div className="problem" role="alert">
       <span>{error.message}</span>
       <button className="secondary" onClick={retry}>
         Retry
       </button>
     </div>
-  ) : null;
+  );
 }
 export function CellLine() {
   const { activeDatasetId: id, datasets } = useDatasets();
@@ -115,7 +119,7 @@ export function CellLine() {
 }
 export function Seed() {
   const { options, phase, change, reset, round } = useWorkspace();
-  const { activeDatasetId, isDemoMock } = useDatasets();
+  const { activeDatasetId } = useDatasets();
   return (
     <label>
       Seed
@@ -137,7 +141,7 @@ export function Seed() {
             return;
           }
           if (seed !== options.seed) {
-            if (round || phase !== "Idle") reset(isDemoMock, activeDatasetId);
+            if (round || phase !== "Idle") reset(activeDatasetId);
             change({ options: { ...options, seed } });
           }
         }}
@@ -163,7 +167,6 @@ export function CandidateTable({
   const [sort, setSort] = useState<Sort>("acquisitionScore");
   const [desc, setDesc] = useState(true);
   const change = useWorkspace((s) => s.change);
-  const demo = useAppStore((s) => s.dataSourceMode === "mock");
   function sortButton(key: Sort, label: string) {
     const Icon = sort !== key ? ChevronsUpDown : desc ? ArrowDown : ArrowUp;
     return (
@@ -197,12 +200,12 @@ export function CandidateTable({
         </thead>
         <tbody>
           {sorted.slice(0, compact ? 5 : 20).map((c, i) => (
-            <tr key={c.geneSymbol}>
+            <tr key={`${c.geneSymbol}-${i}`}>
               {!compact && <td>{i + 1}</td>}
               <td>
                 <Link
                   className="gene"
-                  href={demo ? "/simulator?demo=1" : "/simulator"}
+                  href="/simulator"
                   onClick={() =>
                     change({ target: c.geneSymbol, prediction: c.geneSymbol })
                   }

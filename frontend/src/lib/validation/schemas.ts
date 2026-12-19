@@ -30,14 +30,12 @@ import type {
 export const ProvenanceKindSchema = z.enum([
   "observed",
   "predicted",
-  "illustrative_mock",
 ]) satisfies z.ZodType<ProvenanceKind>;
 
 export const BackendConnectionStateSchema = z.enum([
   "connected",
   "disconnected",
   "checking",
-  "mock_demo",
 ]) satisfies z.ZodType<BackendConnectionState>;
 
 export const ExperimentExecutionStateSchema = z.enum(
@@ -138,6 +136,7 @@ export const PredictedGeneShiftSchema = z.object({
   geneSymbol: z.string().min(1),
   ensemblId: z.string().nullable(),
   deltaY: z.number(),
+  observedDeltaY: z.number().nullable().optional(),
   epistemicSigma: z.number().nonnegative(),
   zScore: z.number(),
   fdr: z.number().min(0).max(1).nullable(),
@@ -157,6 +156,7 @@ export const PredictionResponseSchema = z.object({
   split: z.enum(["train", "dev", "blind", "unseen"]),
   hvgCount: z.number().int().positive(),
   predictedDeltaYNorm: z.number().nonnegative(),
+  observedAvailable: z.boolean().optional(),
   meanEpistemicSigma: z.number().nonnegative(),
   maxEpistemicSigma: z.number().nonnegative(),
   topDegs: z.array(PredictedGeneShiftSchema),

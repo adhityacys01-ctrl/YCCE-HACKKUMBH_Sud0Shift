@@ -1,14 +1,13 @@
 "use client";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, PlugZap, Play } from "lucide-react";
+import { RefreshCw, PlugZap } from "lucide-react";
 import { useAppStore } from "@/stores/appStore";
-import { defaults, running, useWorkspace } from "@/stores/workspace";
+import { defaults, useWorkspace } from "@/stores/workspace";
 import { useExperimentController } from "@/hooks/useScience";
-import { useDatasets } from "@/hooks/useBtwinHealth";
+import { useBtwinHealth, useDatasets } from "@/hooks/useBtwinHealth";
 import { Sidebar } from "./Sidebar";
 import { Dialog } from "@/components/ui/dialog";
-import { DEMO_BADGE_LABEL } from "@/mocks/demoData";
 import { z } from "zod";
 
 const savedSettings = z.object({
@@ -17,12 +16,10 @@ const savedSettings = z.object({
   priors: z.array(z.string()),
   log: z.boolean(),
 });
-function loadConfiguration(demo: boolean) {
+function loadConfiguration() {
   try {
     const saved = savedSettings.safeParse(
-      JSON.parse(
-        localStorage.getItem(demo ? "btwin-demo" : "btwin-live") ?? "null",
-      ),
+      JSON.parse(localStorage.getItem("btwin-live") ?? "null"),
     );
     if (saved.success) return saved.data;
   } catch {
@@ -30,14 +27,23 @@ function loadConfiguration(demo: boolean) {
   }
   return defaults;
 }
+const emptySubscribe = () => () => {};
+function useIsHydrated() {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
 function Controller() {
   useExperimentController();
   return null;
 }
 export function AppShell({ children }: { children: ReactNode }) {
   const store = useAppStore();
+  const mounted = useIsHydrated();
+  const { health } = useBtwinHealth();
   const {
-    isDemoMock: demo,
     activeDatasetId: id,
     isError,
     isFetching,
@@ -45,87 +51,58 @@ export function AppShell({ children }: { children: ReactNode }) {
     error,
     datasets,
   } = useDatasets();
-  const { reset, phase, change } = useWorkspace();
+  const { reset, change } = useWorkspace();
   const cache = useQueryClient();
 
-  function switchMode(mock: boolean) {
-    cache.clear();
-    useAppStore.setState({
-      dataSourceMode: mock ? "mock" : "live",
-      activeDatasetId: "k562",
-      pendingDatasetSwitchId: null,
-    });
-    change({
-      archive: [],
-      options: loadConfiguration(mock),
-      phase: "Idle",
-      round: 0,
-      tab: "Planner",
-    });
-    reset(mock, "k562", mock);
-    const url = new URL(window.location.href);
-    if (mock) url.searchParams.set("demo", "1");
-    else url.searchParams.delete("demo");
-    window.history.replaceState(null, "", url);
-  }
   useEffect(() => {
-    const mock =
-      new URLSearchParams(location.search).get("demo") === "1" ||
-      useAppStore.getState().dataSourceMode === "mock";
-    if (mock) {
-      useAppStore.getState().setDataSourceMode("mock");
-      reset(true, "k562", true);
+    change({ options: loadConfiguration() });
+  }, [change]);
+  useEffect(() => {
+    if (datasets.length > 0 && !datasets.some((d) => d.id === id)) {
+      const preferred =
+        datasets.find((d) => d.isActive && d.status === "ready") ??
+        datasets.find((d) => d.status === "ready") ??
+        datasets[0];
+      if (preferred) {
+        useAppStore.setState({ activeDatasetId: preferred.id });
+      }
     }
-    change({ options: loadConfiguration(mock) });
-  }, [change, reset]);
+  }, [datasets, id]);
   const pending = store.pendingDatasetSwitchId;
+  const statusText = !mounted
+    ? "Connecting to backend…"
+    : isError
+      ? error?.name === "ZodError"
+        ? "Invalid dataset response"
+        : "Backend unavailable"
+      : isFetching
+        ? "Connecting to backend…"
+        : datasets.length
+          ? `Live backend connected · ${datasets.length} ${datasets.length === 1 ? "dataset" : "datasets"}${health?.gpuAvailable && health.gpuName ? ` · ${health.gpuName}` : ""}`
+          : "No datasets registered";
   return (
     <div className="shell">
-      <Sidebar
-        demo={demo}
-        onMode={() => switchMode(!demo)}
-        busy={running(phase)}
-      />
+      <Sidebar />
       <main>
         <Controller />
-        {demo ? (
-          <div className="demo-tag">{DEMO_BADGE_LABEL}</div>
-        ) : (
-          <div className="connection" role="status">
-            <span>
-              <PlugZap size={16} />
-              {isError
-                ? error?.name === "ZodError"
-                  ? "Invalid dataset response"
-                  : "Backend unavailable"
-                : isFetching
-                  ? "Connecting to backend…"
-                  : datasets.length
-                    ? "Live dataset catalog"
-                    : "No datasets registered"}
-            </span>
-            {isError && (
-              <button
-                className="secondary"
-                title={error?.message}
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                <RefreshCw size={14} />
-                Retry
-              </button>
-            )}
+        <div className="connection" role="status">
+          <span>
+            <PlugZap size={16} />
+            {statusText}
+          </span>
+          {mounted && isError && (
             <button
-              className="primary"
-              disabled={running(phase)}
-              onClick={() => switchMode(true)}
+              className="secondary"
+              title={error?.message}
+              disabled={isFetching}
+              onClick={() => void refetch()}
             >
-              <Play size={13} fill="currentColor" />
-              Try interactive demo
+              <RefreshCw size={14} />
+              Retry
             </button>
-          </div>
-        )}
-        <div key={String(demo) + id}>{children}</div>
+          )}
+        </div>
+        <div key={id}>{children}</div>
       </main>
       <Dialog
         open={!!pending}
@@ -144,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             className="primary"
             onClick={() => {
-              reset(demo, id);
+              reset(id);
               void cache.cancelQueries({ queryKey: ["science"] });
               cache.removeQueries({ queryKey: ["science"] });
               store.confirmDatasetSwitch();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 from pathlib import Path
 
 import anndata as ad
@@ -100,6 +101,7 @@ def create_dataset_splits(
 
     pert_adata = adata[~is_ctrl].copy()
     x_pert = np.asarray(pert_adata.X, dtype=np.float32)
+    x_pert = np.where(np.isfinite(x_pert), x_pert, np.nan)
 
     # Aggregate multiple promoters (e.g. P1/P2) per unique target gene symbol
     gene_series = pert_adata.obs["target_gene"].astype(str).tolist()
@@ -108,9 +110,11 @@ def create_dataset_splits(
         grouped_indices.setdefault(g, []).append(idx)
 
     unique_genes = sorted(grouped_indices.keys())
-    agg_x = np.stack([x_pert[grouped_indices[g]].mean(axis=0) for g in unique_genes], axis=0).astype(
-        np.float32
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        agg_x = np.stack([np.nanmean(x_pert[grouped_indices[g]], axis=0) for g in unique_genes], axis=0).astype(
+            np.float32
+        )
     agg_obs = pd.DataFrame(
         {
             "target": unique_genes,
@@ -131,8 +135,25 @@ def create_dataset_splits(
     blind_genes = [unique_genes[i] for i in blind_idx]
     assert set(train_genes).isdisjoint(set(blind_genes)), "Leakage detected between 80% and 20% splits!"
 
+    # Sanitize any non-finite (+/-inf -> NaN) entries strictly using 80% train_dev finite medians
+    train_x = agg_x[train_idx].copy()
+    blind_x = agg_x[blind_idx].copy()
+    ctrl_x = np.asarray(ctrl_adata.X, dtype=np.float32)
+    ctrl_x = np.where(np.isfinite(ctrl_x), ctrl_x, np.nan)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        train_col_fill = np.nanmedian(train_x, axis=0).astype(np.float32)
+    train_col_fill = np.where(np.isfinite(train_col_fill), train_col_fill, np.float32(0.0))
+
+    if not np.isfinite(train_x).all():
+        train_x = np.where(np.isfinite(train_x), train_x, train_col_fill[None, :])
+    if not np.isfinite(blind_x).all():
+        blind_x = np.where(np.isfinite(blind_x), blind_x, train_col_fill[None, :])
+    if not np.isfinite(ctrl_x).all():
+        ctrl_x = np.where(np.isfinite(ctrl_x), ctrl_x, train_col_fill[None, :])
+
     # Compute top-K HVGs STRICTLY on train_dev_80 perturbations (zero blind leakage)
-    train_x = agg_x[train_idx]
     gene_var = train_x.var(axis=0)
     top_hvg_indices = np.sort(np.argsort(gene_var)[-min(hvg_count, agg_x.shape[1]) :])
     top_hvg_genes = [str(adata.var_names[i]) for i in top_hvg_indices]
@@ -143,7 +164,7 @@ def create_dataset_splits(
     var_subset["train_dev_variance"] = gene_var[top_hvg_indices].astype(np.float32)
 
     # Construct separate 80% train/dev and 20% blind holdout AnnData objects (top 2000 HVGs + controls)
-    ctrl_x_hvg = np.asarray(ctrl_adata.X, dtype=np.float32)[:, top_hvg_indices]
+    ctrl_x_hvg = ctrl_x[:, top_hvg_indices]
     ctrl_obs = pd.DataFrame(
         {
             "target": ["non-targeting"] * ctrl_adata.n_obs,
@@ -166,7 +187,6 @@ def create_dataset_splits(
     train_ad.uns["split"] = "train_dev_80"
     train_ad.uns["split_seed"] = int(seed)
 
-    blind_x = agg_x[blind_idx]
     blind_obs = agg_obs.iloc[blind_idx].copy()
     blind_obs.index.name = "obs_id"
     blind_obs["split"] = "blind_holdout"

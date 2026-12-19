@@ -1,12 +1,11 @@
 import type { EXPERIMENT_EXECUTION_STATES } from "@/lib/constants/navigation";
 
-export type ProvenanceKind = "observed" | "predicted" | "illustrative_mock";
+export type ProvenanceKind = "observed" | "predicted";
 
 export type BackendConnectionState =
   | "connected"
   | "disconnected"
-  | "checking"
-  | "mock_demo";
+  | "checking";
 
 export type ExperimentExecutionState =
   (typeof EXPERIMENT_EXECUTION_STATES)[number];
@@ -98,6 +97,7 @@ export interface PredictedGeneShift {
   geneSymbol: string;
   ensemblId: string | null;
   deltaY: number;
+  observedDeltaY?: number | null;
   epistemicSigma: number;
   zScore: number;
   fdr: number | null;
@@ -117,6 +117,7 @@ export interface PredictionResponse {
   split: "train" | "dev" | "blind" | "unseen";
   hvgCount: number;
   predictedDeltaYNorm: number;
+  observedAvailable?: boolean;
   meanEpistemicSigma: number;
   maxEpistemicSigma: number;
   topDegs: PredictedGeneShift[];

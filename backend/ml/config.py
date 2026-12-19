@@ -18,7 +18,8 @@ TRAIN_DEV_FRACTION = 0.80
 BLIND_HOLDOUT_FRACTION = 0.20
 
 TOP_HVG_COUNT = 2000
-ENSEMBLE_SIZE = 5
+ENSEMBLE_SIZE = 10
+AL_ENSEMBLE_SIZE = 5
 
 ACTIVE_LEARNING_ROUNDS = 10
 ACTIVE_LEARNING_BATCH_SIZE = 20
@@ -49,5 +50,12 @@ DATASETS: dict[str, DatasetSpec] = {
         filename="rpe1_normalized_bulk_01.h5ad",
         url="https://ndownloader.figshare.com/files/35775512",
         expected_bytes=95_350_546,
+    ),
+    "hepg2": DatasetSpec(
+        dataset_id="hepg2",
+        cell_line="HEPG2",
+        filename="hepg2_normalized_bulk.h5ad",
+        url="https://huggingface.co/datasets/bendidiihab/tx_evaluation/resolve/main/nadig_2024_hepg2.h5ad",
+        expected_bytes=19_358_269,
     ),
 }
